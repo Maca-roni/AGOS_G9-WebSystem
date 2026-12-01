@@ -2,6 +2,11 @@ import { API_URL } from "../config/api";
 
 const OFFLINE_REPLY = "I can help with floods, typhoons, earthquakes, landslides, fires, and disaster preparedness.\n\n> **For urgent danger, call 911 or your local emergency hotline first.**\n\n**Official sources:** PAGASA, PHIVOLCS, NDRRMC, and your LGU or barangay DRRM office.";
 
+// Wake up the sleeping Render server.
+export function warmUpServer() {
+    fetch(`${API_URL}/health`, { cache: "no-store" }).catch(() => {});
+}
+
 export async function askChat(message, history = []) {
     try {
         if (API_URL === "REPLACE_WITH_RENDER_URL") {
