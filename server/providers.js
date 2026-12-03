@@ -7,17 +7,29 @@ const PROVIDER_URLS = {
 };
 
 export class ProviderError extends Error {
-    constructor(provider, status, message, retryable = false) {
+    constructor(provider, status, message, retryable = false, retryAfterMs = undefined) {
         super(message);
         this.name = "ProviderError";
         this.provider = provider;
         this.status = status;
         this.retryable = retryable;
+        this.retryAfterMs = retryAfterMs;
     }
 }
 
 function isRetryableStatus(status) {
     return [429, 500, 502, 503, 504].includes(status);
+}
+
+function getRetryAfterMs(response) {
+    const header = response.headers?.get("retry-after");
+    if (header === null || header === undefined) return undefined;
+
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+
+    const timestamp = Date.parse(header);
+    return Number.isNaN(timestamp) ? undefined : Math.max(0, timestamp - Date.now());
 }
 
 async function requestJson(url, options, provider, fetchImpl, timeoutMs) {
@@ -34,6 +46,7 @@ async function requestJson(url, options, provider, fetchImpl, timeoutMs) {
                 response.status,
                 data.error?.message || "Provider request failed",
                 isRetryableStatus(response.status),
+                getRetryAfterMs(response),
             );
         }
 

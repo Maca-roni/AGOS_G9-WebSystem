@@ -1,8 +1,9 @@
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { loadConfig } from "./config.js";
 import { getChatReply } from "./chat.js";
 import { listActiveFloodReports, readFloodReports, writeFloodReports } from "./floodReportsStore.js";
+import { createCache } from "./cache.js";
 
 const config = loadConfig();
 const MAX_BODY_LENGTH = 100000;
@@ -12,6 +13,7 @@ const MAX_HISTORY_MESSAGE_LENGTH = 1200;
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
 const rateLimitBuckets = new Map();
+const adminAuthCache = createCache({ ttlMs: 60 * 1000, maxEntries: 500 });
 const FLOOD_LEVELS = ["Evacuate", "Alert", "Monitor"];
 const BATANGAS_BOUNDS = {
     minLat: 13.60,
@@ -75,8 +77,13 @@ function getClientIp(request) {
 function enforceChatRateLimit(request) {
     const now = Date.now();
     const clientIp = getClientIp(request);
-    const recentRequests = (rateLimitBuckets.get(clientIp) || [])
-        .filter((timestamp) => now - timestamp < RATE_LIMIT_WINDOW_MS);
+    for (const [ip, timestamps] of rateLimitBuckets) {
+        const recent = timestamps.filter((timestamp) => now - timestamp < RATE_LIMIT_WINDOW_MS);
+        if (recent.length) rateLimitBuckets.set(ip, recent);
+        else rateLimitBuckets.delete(ip);
+    }
+
+    const recentRequests = rateLimitBuckets.get(clientIp) || [];
 
     if (recentRequests.length >= RATE_LIMIT_MAX_REQUESTS) {
         const error = new Error("Too many chat requests. Please try again in a minute.");
@@ -115,6 +122,10 @@ async function requireAdmin(request) {
         throw error;
     }
 
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const cachedUser = adminAuthCache.get(tokenHash);
+    if (cachedUser) return cachedUser;
+
     const userResponse = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
         headers: {
             apikey: config.supabaseKey,
@@ -148,6 +159,7 @@ async function requireAdmin(request) {
         throw error;
     }
 
+    adminAuthCache.set(tokenHash, user);
     return user;
 }
 
@@ -234,6 +246,7 @@ function validateFloodReport(body, user) {
     };
 }
 
+// Legacy local JSON API; the client accesses flood reports through Supabase directly.
 async function handleFloodReportRequest(request, response, url) {
     if (request.method === "GET" && url.pathname === "/api/flood-reports") {
         sendJson(response, 200, { reports: await listActiveFloodReports() });
