@@ -4,8 +4,13 @@ import { loadConfig } from "./config.js";
 import { getChatReply } from "./chat.js";
 import { listActiveFloodReports, readFloodReports, writeFloodReports } from "./floodReportsStore.js";
 import { createCache } from "./cache.js";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { startFloodRasterScheduler } from "./floodRaster/scheduler.js";
 
 const config = loadConfig();
+const FLOOD_RASTER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "data/flood-raster");
 const MAX_BODY_LENGTH = 100000;
 const MAX_CHAT_MESSAGE_LENGTH = 500;
 const MAX_HISTORY_MESSAGES = 8;
@@ -66,6 +71,30 @@ function sendJson(response, status, body) {
         "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     });
     response.end(JSON.stringify(body));
+}
+
+async function serveFloodRaster(response, filename, contentType) {
+    try {
+        const contents = await readFile(path.join(FLOOD_RASTER_DIR, filename));
+        response.writeHead(200, {
+            "Content-Type": contentType,
+            "Access-Control-Allow-Origin": config.corsOrigin,
+            "Access-Control-Allow-Headers": "Content-Type, Authorization",
+            "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+            "Cache-Control": "public, max-age=300",
+        });
+        response.end(contents);
+    } catch (error) {
+        if (error.code !== "ENOENT") console.error([0m);
+        response.writeHead(503, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Access-Control-Allow-Origin": config.corsOrigin,
+            "Access-Control-Allow-Headers": "Content-Type, Authorization",
+            "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+            "Cache-Control": "no-store",
+        });
+        response.end(JSON.stringify({ error: "Estimated flood layer is unavailable." }));
+    }
 }
 
 function getClientIp(request) {
@@ -310,6 +339,14 @@ const server = createServer(async (request, response) => {
             sendJson(response, 200, { status: "ok" });
             return;
         }
+        if (request.method === "GET" && url.pathname === "/api/flood-raster/latest.json") {
+            await serveFloodRaster(response, "latest.json", "application/json; charset=utf-8");
+            return;
+        }
+        if (request.method === "GET" && url.pathname === "/api/flood-raster/latest.png") {
+            await serveFloodRaster(response, "latest.png", "image/png");
+            return;
+        }
         if (await handleFloodReportRequest(request, response, url)) return;
         if (request.method !== "POST" || url.pathname !== "/api/chat") {
             sendJson(response, 404, { error: "Not found" });
@@ -338,6 +375,8 @@ const server = createServer(async (request, response) => {
         });
     }
 });
+
+startFloodRasterScheduler(config);
 
 server.listen(config.port, () => {
     console.log(`AGOS chat server listening on http://localhost:${config.port}`);

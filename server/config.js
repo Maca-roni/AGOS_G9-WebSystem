@@ -1,5 +1,10 @@
 const PROVIDERS = ["gemini", "groq", "openrouter"];
 
+function positiveNumber(value, fallback) {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? number : fallback;
+}
+
 export function loadConfig(env = process.env) {
     const providerOrder = (env.PROVIDER_ORDER || "groq,gemini,openrouter")
         .split(",")
@@ -25,5 +30,7 @@ export function loadConfig(env = process.env) {
         supabaseUrl: env.SUPABASE_URL?.trim().replace(/\/$/, ""),
         supabaseKey: (env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || env.SUPABASE_SERVICE_ROLE_KEY)?.trim(),
         supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+        floodRasterIntervalMs: positiveNumber(env.FLOOD_RASTER_INTERVAL_MS, 30 * 60 * 1000),
+        floodRasterCellSize: positiveNumber(env.FLOOD_RASTER_CELL_SIZE, 0.0005),
     };
 }

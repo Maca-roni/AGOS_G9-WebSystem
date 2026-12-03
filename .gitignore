@@ -4,6 +4,7 @@
 !.env.example
 /client/.env
 /client/.env.local
+server/data/flood-raster/
 node_modules/
 dist/
 client - Copy/

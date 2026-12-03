@@ -5,6 +5,12 @@
   "scripts": {
     "start": "node --env-file-if-exists=../.env index.js",
     "dev": "node --watch --env-file-if-exists=../.env index.js",
-    "test": "node --test"
+    "test": "node --test",
+    "flood:prepare": "node --env-file-if-exists=../.env floodRaster/prepare.js"
+  },
+  "dependencies": {
+    "@turf/boolean-point-in-polygon": "^7.5.1",
+    "pngjs": "^7.0.0",
+    "web-push": "^4.0.0"
   }
 }
