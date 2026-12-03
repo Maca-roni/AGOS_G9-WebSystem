@@ -118,6 +118,14 @@
     bottom: 6.75rem;
     max-width: min(28rem, calc(100% - 1.5rem));
 }
+.flood-risk-pixels {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+}
+.flood-map-estimated-card {
+    top: 8.25rem;
+    max-width: min(23rem, calc(100% - 1.5rem));
+}
 .flood-map-satellite-note {
     bottom: 3.75rem;
 }
@@ -275,6 +283,10 @@
     .flood-map-risk-card,
     .flood-map-noah-card,
     .flood-map-satellite-note {
+        max-width: calc(100% - 1.5rem);
+    }
+    .flood-map-estimated-card {
+        top: 8.25rem;
         max-width: calc(100% - 1.5rem);
     }
 }

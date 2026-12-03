@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { API_URL } from "../config/api";
 import { getFloodRiskLevel } from "../lib/floodRisk";
+import formatPhtTimestamp from "../lib/formatPht";
 import { getWeather } from "../services/weatherService";
 import { floodMapConfig } from "../config/mapConfig";
 
 const NOAH_LABEL = "Flood-prone areas (NOAH)";
+const ESTIMATED_RASTER_LABEL = "Estimated flood risk (rainfall-based)";
+const ESTIMATED_RASTER_ERROR = "Estimated flood layer is unavailable.";
 const GFM_WMS_URL = "https://geoserver.gfm.eodc.eu/geoserver/gfm/wms";
 const GFM_CAPABILITIES_URL = `${GFM_WMS_URL}?service=WMS&request=GetCapabilities`;
 const hazardStyles = {
@@ -79,6 +83,42 @@ function formatPht(value) {
     }).format(new Date(value));
 }
 
+function isValidRasterManifest(manifest) {
+    return manifest
+        && manifest.type === "estimated"
+        && Number.isInteger(manifest.width)
+        && manifest.width > 0
+        && Number.isInteger(manifest.height)
+        && manifest.height > 0
+        && Number.isFinite(Date.parse(manifest.generatedAt))
+        && Array.isArray(manifest.bounds)
+        && manifest.bounds.length === 2
+        && manifest.bounds.every((coordinate) => Array.isArray(coordinate)
+            && coordinate.length === 2
+            && coordinate.every(Number.isFinite));
+}
+
+function readRasterPixels(image, width, height) {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Unable to create a flood raster canvas.");
+    context.drawImage(image, 0, 0, width, height);
+    return context.getImageData(0, 0, width, height).data;
+}
+
+function getEstimatedRiskLabel(pixels, width, column, row) {
+    const offset = (row * width + column) * 4;
+    if (!pixels[offset + 3]) return "No estimated flooding";
+
+    const [red, green, blue] = pixels.slice(offset, offset + 3);
+    if (red === 0xfa && green === 0xcc && blue === 0x15) return "Estimated risk: Low";
+    if (red === 0xf9 && green === 0x73 && blue === 0x16) return "Estimated risk: Medium";
+    if (red === 0xdc && green === 0x26 && blue === 0x26) return "Estimated risk: High";
+    return "Estimated risk unavailable";
+}
+
 function formatWeatherPopup(weather) {
     const rainfall = Number.isFinite(weather.peakRainfall)
         ? `${weather.peakRainfall.toFixed(1)} mm/hr peak estimated rainfall`
@@ -135,6 +175,9 @@ function FloodMapLeaflet({
     const hazardLayerRef = useRef(null);
     const hazardDataRef = useRef(null);
     const hazardLoading = useRef(false);
+    const estimatedRasterLayerRef = useRef(null);
+    const estimatedRasterManifestRef = useRef(null);
+    const estimatedRasterPixelsRef = useRef(null);
     const [mapError, setMapError] = useState("");
     const [radarVisible, setRadarVisible] = useState(true);
     const [noahVisible, setNoahVisible] = useState(false);
@@ -142,6 +185,9 @@ function FloodMapLeaflet({
     const [gfmDate, setGfmDate] = useState("");
     const [gfmRange, setGfmRange] = useState({ min: "", max: "" });
     const [gfmStatus, setGfmStatus] = useState("loading");
+    const [estimatedRasterUpdatedAt, setEstimatedRasterUpdatedAt] = useState(null);
+    const [estimatedRasterStale, setEstimatedRasterStale] = useState(false);
+    const [estimatedRasterStatus, setEstimatedRasterStatus] = useState("loading");
     const [currentWeather, setCurrentWeather] = useState(weatherData[0] || null);
     const estimatedRisk = getFloodRiskLevel(currentWeather || {});
     const estimatedRiskRef = useRef(estimatedRisk);
@@ -208,6 +254,10 @@ function FloodMapLeaflet({
             minZoom: floodMapConfig.minZoom,
             maxZoom: floodMapConfig.maxZoom,
         }).addTo(map);
+        const estimatedRasterPane = map.createPane("estimatedFloodRisk");
+        estimatedRasterPane.style.zIndex = "430";
+        const reportCirclePane = map.createPane("floodReportCircles");
+        reportCirclePane.style.zIndex = "440";
         const noahPane = map.createPane("noahHazards");
         noahPane.style.zIndex = "450";
         const hazardLayer = L.geoJSON(null, {
@@ -285,6 +335,97 @@ function FloodMapLeaflet({
 
         let cancelled = false;
         if (!preview) L.control.scale({ imperial: false }).addTo(map);
+        let rasterRequestId = 0;
+        async function refreshEstimatedRaster() {
+            const requestId = ++rasterRequestId;
+            try {
+                const response = await fetch(`${API_URL}/api/flood-raster/latest.json`, { cache: "no-store" });
+                if (!response.ok) throw new Error(`Flood raster manifest request failed with status ${response.status}.`);
+                const manifest = await response.json();
+                if (!isValidRasterManifest(manifest)) throw new Error("Flood raster manifest is invalid.");
+                if (cancelled) return;
+
+                const imageUrl = `${API_URL}/api/flood-raster/latest.png?v=${encodeURIComponent(manifest.generatedAt)}`;
+                const candidate = L.imageOverlay(imageUrl, manifest.bounds, {
+                    pane: "estimatedFloodRisk",
+                    opacity: 0.55,
+                    crossOrigin: true,
+                    className: "flood-risk-pixels",
+                });
+                candidate.on("load", () => {
+                    if (cancelled || requestId !== rasterRequestId) {
+                        candidate.remove();
+                        return;
+                    }
+
+                    let pixels;
+                    try {
+                        pixels = readRasterPixels(candidate.getElement(), manifest.width, manifest.height);
+                    } catch (error) {
+                        console.error("Unable to read estimated flood raster pixels.", error);
+                        candidate.remove();
+                        setMapError(ESTIMATED_RASTER_ERROR);
+                        if (!estimatedRasterLayerRef.current) setEstimatedRasterStatus("unavailable");
+                        return;
+                    }
+
+                    const previousLayer = estimatedRasterLayerRef.current;
+                    const wasVisible = previousLayer ? map.hasLayer(previousLayer) : true;
+                    if (previousLayer) {
+                        layerControl?.removeLayer(previousLayer);
+                        previousLayer.remove();
+                    }
+                    estimatedRasterLayerRef.current = candidate;
+                    estimatedRasterManifestRef.current = manifest;
+                    estimatedRasterPixelsRef.current = pixels;
+                    layerControl?.addOverlay(candidate, ESTIMATED_RASTER_LABEL);
+                    if (wasVisible) candidate.setOpacity(0.55);
+                    else candidate.remove();
+
+                    setEstimatedRasterUpdatedAt(manifest.generatedAt);
+                    setEstimatedRasterStale(Date.now() - Date.parse(manifest.generatedAt) > 2 * 60 * 60 * 1000);
+                    setEstimatedRasterStatus("loaded");
+                    setMapError((currentError) => currentError === ESTIMATED_RASTER_ERROR ? "" : currentError);
+                });
+                candidate.on("error", (error) => {
+                    if (requestId !== rasterRequestId) return;
+                    console.error("Unable to load estimated flood raster image.", error);
+                    candidate.remove();
+                    setMapError(ESTIMATED_RASTER_ERROR);
+                    if (!estimatedRasterLayerRef.current) setEstimatedRasterStatus("unavailable");
+                });
+                candidate.addTo(map);
+            } catch (error) {
+                if (cancelled) return;
+                console.error("Unable to load estimated flood raster.", error);
+                setMapError(ESTIMATED_RASTER_ERROR);
+                if (!estimatedRasterLayerRef.current) setEstimatedRasterStatus("unavailable");
+            }
+        }
+
+        const handleEstimatedRasterClick = (event) => {
+            const manifest = estimatedRasterManifestRef.current;
+            const pixels = estimatedRasterPixelsRef.current;
+            const layer = estimatedRasterLayerRef.current;
+            if (!manifest || !pixels || !layer || !map.hasLayer(layer)) return;
+
+            const [[south, west], [north, east]] = manifest.bounds;
+            const { lat, lng } = event.latlng;
+            if (lat < south || lat > north || lng < west || lng > east) return;
+
+            const column = Math.min(manifest.width - 1, Math.max(0, Math.floor((lng - west) / (east - west) * manifest.width)));
+            const row = Math.min(manifest.height - 1, Math.max(0, Math.floor((north - lat) / (north - south) * manifest.height)));
+            map.openPopup(L.popup().setLatLng(event.latlng).setContent(
+                getEstimatedRiskLabel(pixels, manifest.width, column, row),
+            ));
+        };
+        map.on("click", handleEstimatedRasterClick);
+        setEstimatedRasterStatus("loading");
+        if (!preview) refreshEstimatedRaster();
+        const estimatedRasterInterval = preview
+            ? null
+            : window.setInterval(refreshEstimatedRaster, 10 * 60 * 1000);
+
         async function refreshRadar() {
             if (preview) return;
             try {
@@ -407,9 +548,15 @@ function FloodMapLeaflet({
             tiles.off("tileerror", handleTileError);
             map.off("overlayadd", handleNoahAdd);
             map.off("overlayremove", handleNoahRemove);
+            map.off("click", handleEstimatedRasterClick);
+            if (estimatedRasterInterval) window.clearInterval(estimatedRasterInterval);
             if (radarInterval) window.clearInterval(radarInterval);
             radarLayer.current?.remove();
             radarLayer.current = null;
+            estimatedRasterLayerRef.current?.remove();
+            estimatedRasterLayerRef.current = null;
+            estimatedRasterManifestRef.current = null;
+            estimatedRasterPixelsRef.current = null;
             gfmLayer.current?.remove();
             gfmLayer.current = null;
             hazardLayerRef.current = null;
@@ -474,6 +621,7 @@ function FloodMapLeaflet({
         reportCircles.current = floodReports.map((report) => L.circle(
             [report.lat, report.lng],
             {
+                pane: "floodReportCircles",
                 radius: report.radiusMeters,
                 color: colors[report.level],
                 fillColor: colors[report.level],
@@ -526,6 +674,22 @@ function FloodMapLeaflet({
                 </div>
                 {noahStatus === "loading" && <p className="mt-2 text-text/60">Loading flood-prone areas...</p>}
                 {noahStatus === "error" && <p className="mt-2 text-risk-high">Unable to load flood-prone areas.</p>}
+            </div>}
+            {!preview && <div className="flood-map-estimated-card pointer-events-none absolute left-3 z-[400] rounded-xl bg-white/90 px-3 py-2 text-xs shadow-card backdrop-blur">
+                <p className="font-semibold text-text">Estimated Flood Risk</p>
+                <p className="text-[0.65rem] text-text/60">Rainfall + Project NOAH susceptibility</p>
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#facc15]" />Low</span>
+                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#f97316]" />Medium</span>
+                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#dc2626]" />High</span>
+                </div>
+                <p className="mt-2 text-text/70">Estimated from rainfall — not observed flooding.</p>
+                {estimatedRasterUpdatedAt
+                    ? <p className="mt-1 text-text/60">Updated at {formatPhtTimestamp(estimatedRasterUpdatedAt)}</p>
+                    : <p className="mt-1 text-text/60">
+                        {estimatedRasterStatus === "loading" ? "Loading estimated layer..." : "Estimated layer unavailable."}
+                    </p>}
+                {estimatedRasterStale && <p className="mt-1 font-semibold text-amber-700">May be outdated</p>}
             </div>}
             {!preview && <div className="flood-map-risk-card pointer-events-none absolute left-3 z-[400] rounded-xl bg-white/90 px-3 py-2 text-xs shadow-card backdrop-blur">
                 <p className="mt-1 font-semibold text-text">
