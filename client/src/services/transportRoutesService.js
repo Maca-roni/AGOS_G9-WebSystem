@@ -1,6 +1,8 @@
 import { supabase } from "../lib/supabaseClient";
 import { recordAudit } from "./admin/auditService";
 
+const ROUTE_COLUMNS = "id, code, name, route_type, status, reason, waypoints, geometry, active, updated_by, created_at, updated_at";
+
 const routeStatusRank = {
     safe: 0,
     monitor: 1,
@@ -126,7 +128,7 @@ async function getAdminUser() {
 export async function listRoutes() {
     const { data, error } = await supabase
         .from("transport_routes")
-        .select("*")
+        .select(ROUTE_COLUMNS)
         .eq("active", true)
         .order("code", { ascending: true });
     if (error) throw error;
@@ -159,7 +161,7 @@ export async function saveRoute(input) {
     const query = input.id
         ? supabase.from("transport_routes").update(payload).eq("id", input.id)
         : supabase.from("transport_routes").insert(payload);
-    const { data, error } = await query.select("*").single();
+    const { data, error } = await query.select(ROUTE_COLUMNS).single();
     if (error) throw error;
     const route = mapRoute(data);
     await recordAudit(input.id ? "route_updated" : "route_created", "transport_route", route.id, {
@@ -181,7 +183,7 @@ export async function setRouteStatus(id, status, reason = "") {
         .from("transport_routes")
         .update(payload)
         .eq("id", id)
-        .select("*")
+        .select(ROUTE_COLUMNS)
         .single();
     if (error) throw error;
     const route = mapRoute(data);
@@ -199,7 +201,7 @@ export async function deleteRoute(id) {
             updated_at: new Date().toISOString(),
         })
         .eq("id", id)
-        .select("*")
+        .select("code")
         .single();
     if (error) throw error;
     await recordAudit("route_deleted", "transport_route", id, { code: data.code });

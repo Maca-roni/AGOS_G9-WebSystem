@@ -12,6 +12,7 @@ const MAX_TEXT_LENGTHS = {
     note: 1000,
     source: 160,
 };
+const FLOOD_REPORT_COLUMNS = "id, location_name, level, latitude, longitude, radius_meters, depth_cm, note, source, entered_by, created_at, expires_at, resolved";
 
 function mapFloodReport(row) {
     return {
@@ -127,7 +128,7 @@ async function getAuthenticatedUser() {
 export async function listFloodReports() {
     const { data, error } = await supabase
         .from("flood_reports")
-        .select("*")
+        .select(FLOOD_REPORT_COLUMNS)
         .eq("resolved", false)
         .gt("expires_at", new Date().toISOString())
         .order("created_at", { ascending: false });
@@ -145,7 +146,7 @@ export async function createFloodReport(report, _session) {
             entered_by: user.id,
             resolved: false,
         })
-        .select("*")
+        .select(FLOOD_REPORT_COLUMNS)
         .single();
     if (error) throw error;
     return mapFloodReport(data);
@@ -157,7 +158,7 @@ export async function resolveFloodReport(id, _session) {
         .from("flood_reports")
         .update({ resolved: true })
         .eq("id", id)
-        .select("*")
+        .select(FLOOD_REPORT_COLUMNS)
         .single();
     if (error) throw error;
     return mapFloodReport(data);

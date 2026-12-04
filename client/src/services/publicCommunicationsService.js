@@ -76,12 +76,12 @@ async function listPublicCommunications() {
         const [alertsResult, announcementsResult] = await Promise.all([
             supabase
                 .from("alerts")
-                .select("*")
+                .select("id, title, severity, description, starts_at, expires_at, source, status")
                 .eq("status", "active")
                 .order("created_at", { ascending: false }),
             supabase
                 .from("announcements")
-                .select("*")
+                .select("id, title, category, severity, content, attachment_url, source, published_at, status")
                 .eq("status", "published")
                 .order("created_at", { ascending: false }),
         ]);
