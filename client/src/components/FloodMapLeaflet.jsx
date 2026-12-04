@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { useUserLocation } from "../contexts/LocationContext";
 import { API_URL } from "../config/api";
 import { getFloodRiskLevel } from "../lib/floodRisk";
 import formatPhtTimestamp from "../lib/formatPht";
+import LegendCard from "./LegendCard";
 import { getWeather } from "../services/weatherService";
 import { floodMapConfig } from "../config/mapConfig";
 
-const NOAH_LABEL = "Flood-prone areas (NOAH)";
-const ESTIMATED_RASTER_LABEL = "Estimated flood risk (rainfall-based)";
 const ESTIMATED_RASTER_ERROR = "Estimated flood layer is unavailable.";
 const ESTIMATED_RASTER_WARMING = "Estimated layer is warming up; try again in a minute.";
 const FLOOD_RASTER_REFRESH_MS = 10 * 60 * 1000;
@@ -162,15 +162,6 @@ function getHazardStyle(feature, risk) {
     };
 }
 
-function formatWeatherUpdatedAt(value) {
-    if (!value) return "unknown time";
-    return new Intl.DateTimeFormat("en-PH", {
-        hour: "numeric",
-        minute: "2-digit",
-        timeZone: "Asia/Manila",
-    }).format(new Date(value));
-}
-
 function FloodMapLeaflet({
     weatherData = [],
     facilityData = [],
@@ -178,9 +169,12 @@ function FloodMapLeaflet({
     onSatelliteDateChange,
     onNoahVisibilityChange,
     preview = false,
+    previewLocation = null,
 }) {
+    const { coords } = useUserLocation();
     const mapElement = useRef(null);
     const mapInstance = useRef(null);
+    const userLocationLayers = useRef({ marker: null, accuracy: null });
     const weatherMarkers = useRef([]);
     const reportMarkers = useRef([]);
     const reportCircles = useRef([]);
@@ -200,6 +194,9 @@ function FloodMapLeaflet({
     const [mapError, setMapError] = useState("");
     const [radarVisible, setRadarVisible] = useState(true);
     const [noahVisible, setNoahVisible] = useState(false);
+    const [estimatedRasterVisible, setEstimatedRasterVisible] = useState(true);
+    const [layersOpen, setLayersOpen] = useState(false);
+    const [legendOpen, setLegendOpen] = useState(false);
     const [noahStatus, setNoahStatus] = useState("idle");
     const [gfmDate, setGfmDate] = useState("");
     const [gfmRange, setGfmRange] = useState({ min: "", max: "" });
@@ -207,10 +204,56 @@ function FloodMapLeaflet({
     const [estimatedRasterUpdatedAt, setEstimatedRasterUpdatedAt] = useState(null);
     const [estimatedRasterStale, setEstimatedRasterStale] = useState(false);
     const [estimatedRasterStatus, setEstimatedRasterStatus] = useState("loading");
+    const [statusVisible, setStatusVisible] = useState(true);
     const [currentWeather, setCurrentWeather] = useState(weatherData[0] || null);
     const estimatedRisk = getFloodRiskLevel(currentWeather || {});
     const estimatedRiskRef = useRef(estimatedRisk);
     estimatedRiskRef.current = estimatedRisk;
+    const estimatedRasterVisibleRef = useRef(true);
+
+    const riskLabel = `${estimatedRisk[0].toUpperCase()}${estimatedRisk.slice(1)}`;
+    const statusMessage = mapError
+        ? { text: mapError, persistent: true }
+        : estimatedRasterStatus === "warming"
+            ? { text: ESTIMATED_RASTER_WARMING, persistent: true }
+            : estimatedRasterStatus === "unavailable"
+                ? { text: ESTIMATED_RASTER_ERROR, persistent: true }
+                : estimatedRasterStatus === "no-rain-data"
+                    ? { text: "Estimated layer has no recent rainfall data.", persistent: true }
+                    : noahVisible && noahStatus === "loading"
+                        ? { text: "Loading NOAH flood-prone areas…", persistent: false }
+                        : gfmStatus === "loading"
+                            ? { text: "Loading satellite data…", persistent: false }
+                            : gfmStatus === "empty"
+                                ? {
+                                    text: `No satellite flooding detected for ${gfmDate || "the selected date"}.`,
+                                    persistent: false,
+                                }
+                            : estimatedRasterStatus === "loading"
+                                ? { text: "Loading estimated layer…", persistent: false }
+                                : estimatedRasterUpdatedAt
+                                    ? {
+                                        text: `Today's estimated risk: ${riskLabel} · Updated ${formatPhtTimestamp(estimatedRasterUpdatedAt)}${estimatedRasterStale ? " · may be outdated" : ""}`,
+                                        persistent: false,
+                                    }
+                                    : null;
+    const statusText = statusMessage?.text;
+    const statusPersistent = statusMessage?.persistent;
+
+    useEffect(() => {
+        setStatusVisible(true);
+        if (!statusText || statusPersistent) return undefined;
+        const timer = window.setTimeout(() => setStatusVisible(false), 4000);
+        return () => window.clearTimeout(timer);
+    }, [
+        statusText,
+        statusPersistent,
+        gfmStatus,
+        gfmDate,
+        estimatedRasterStatus,
+        estimatedRasterStale,
+        noahStatus,
+    ]);
 
     useEffect(() => {
         setCurrentWeather(weatherData[0] || null);
@@ -268,6 +311,16 @@ function FloodMapLeaflet({
             attributionControl: true,
         });
         mapInstance.current = map;
+        let resizeFrame = null;
+        const invalidateMapSize = () => {
+            if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
+            resizeFrame = window.requestAnimationFrame(() => {
+                resizeFrame = null;
+                map.invalidateSize({ pan: false });
+            });
+        };
+        const resizeObserver = new ResizeObserver(invalidateMapSize);
+        resizeObserver.observe(mapElement.current);
         const tiles = L.tileLayer(floodMapConfig.tileUrl, {
             attribution: floodMapConfig.tileAttribution,
             minZoom: floodMapConfig.minZoom,
@@ -291,17 +344,6 @@ function FloodMapLeaflet({
             },
         });
         hazardLayerRef.current = hazardLayer;
-        const layerControl = preview
-            ? null
-            : L.control.layers(null, { [NOAH_LABEL]: hazardLayer }, { position: "topright" }).addTo(map);
-        if (preview) {
-            map.removeLayer(hazardLayer);
-        }
-        const layerToggle = layerControl?.getContainer().querySelector(".leaflet-control-layers-toggle");
-        if (layerToggle) {
-            layerToggle.textContent = "Layers";
-            layerToggle.setAttribute("aria-label", "Layers");
-        }
         const renderNoahHazards = () => {
             if (!map.hasLayer(hazardLayer) || !hazardDataRef.current) return;
             hazardLayer.clearLayers();
@@ -325,6 +367,7 @@ function FloodMapLeaflet({
                     noahLoaded.current = true;
                     renderNoahHazards();
                     setNoahStatus("loaded");
+                    setMapError((currentError) => currentError === "Project NOAH flood hazard data is unavailable." ? "" : currentError);
                 })
                 .catch((error) => {
                     console.error("Unable to load flood hazard data.", error);
@@ -409,15 +452,13 @@ function FloodMapLeaflet({
 
                     revokeObjectUrl();
                     const previousLayer = estimatedRasterLayerRef.current;
-                    const wasVisible = previousLayer ? map.hasLayer(previousLayer) : true;
+                    const wasVisible = estimatedRasterVisibleRef.current;
                     if (previousLayer) {
-                        layerControl?.removeLayer(previousLayer);
                         previousLayer.remove();
                     }
                     estimatedRasterLayerRef.current = candidate;
                     estimatedRasterManifestRef.current = manifest;
                     estimatedRasterPixelsRef.current = pixels;
-                    layerControl?.addOverlay(candidate, ESTIMATED_RASTER_LABEL);
                     if (wasVisible) candidate.setOpacity(0.55);
                     else candidate.remove();
 
@@ -474,9 +515,6 @@ function FloodMapLeaflet({
         map.on("click", handleEstimatedRasterClick);
         setEstimatedRasterStatus("loading");
         if (!preview) refreshEstimatedRaster();
-        const estimatedRasterInterval = preview
-            ? null
-            : window.setInterval(refreshEstimatedRaster, 10 * 60 * 1000);
 
         async function refreshRadar() {
             if (preview) return;
@@ -523,31 +561,6 @@ function FloodMapLeaflet({
             .addTo(map)
             .bindPopup(`${facility.name}<br>${facility.type}`));
 
-        const locationMarker = { marker: null, accuracy: null };
-        if (!preview && navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-                ({ coords }) => {
-                    if (cancelled) return;
-                    locationMarker.marker = L.circleMarker([coords.latitude, coords.longitude], {
-                        radius: 8,
-                        color: "#fff",
-                        weight: 3,
-                        fillColor: "#2563eb",
-                        fillOpacity: 1,
-                    }).addTo(map).bindPopup("Your location");
-                    locationMarker.accuracy = L.circle([coords.latitude, coords.longitude], {
-                        radius: coords.accuracy,
-                        color: "#2563eb",
-                        fillColor: "#2563eb",
-                        fillOpacity: 0.12,
-                        weight: 1,
-                    }).addTo(map);
-                },
-                (error) => console.warn("Unable to determine user location.", error),
-                { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 },
-            );
-        }
-
         async function loadGfm() {
             if (preview) return;
             try {
@@ -572,6 +585,7 @@ function FloodMapLeaflet({
                 layer.on("tileload", () => {
                     gfmTileLoaded.current = true;
                     setGfmStatus("loaded");
+                    setMapError((currentError) => currentError === "Satellite flood data is unavailable." ? "" : currentError);
                 });
                 layer.on("tileerror", (error) => {
                     console.error("Unable to load GFM WMS tile.", error);
@@ -592,12 +606,19 @@ function FloodMapLeaflet({
         loadGfm();
 
         const handleTileError = () => setMapError("Base map tiles are unavailable.");
+        const handleTileLoad = () => setMapError((currentError) => (
+            currentError === "Base map tiles are unavailable." ? "" : currentError
+        ));
         tiles.on("tileerror", handleTileError);
-        requestAnimationFrame(() => map.invalidateSize());
+        tiles.on("tileload", handleTileLoad);
+        invalidateMapSize();
 
         return () => {
             cancelled = true;
+            resizeObserver.disconnect();
+            if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
             tiles.off("tileerror", handleTileError);
+            tiles.off("tileload", handleTileLoad);
             map.off("overlayadd", handleNoahAdd);
             map.off("overlayremove", handleNoahRemove);
             map.off("click", handleEstimatedRasterClick);
@@ -615,17 +636,56 @@ function FloodMapLeaflet({
             gfmLayer.current = null;
             hazardLayerRef.current = null;
             hazardDataRef.current = null;
-            layerControl?.remove();
             facilityMarkers.current.forEach((marker) => marker.remove());
             facilityMarkers.current = [];
-            locationMarker.marker?.remove();
-            locationMarker.accuracy?.remove();
+            userLocationLayers.current.marker?.remove();
+            userLocationLayers.current.accuracy?.remove();
+            userLocationLayers.current = { marker: null, accuracy: null };
             weatherMarkers.current.forEach((marker) => marker.remove());
             reportMarkers.current.forEach((marker) => marker.remove());
             reportCircles.current.forEach((circle) => circle.remove());
             map.remove();
         };
     }, [facilityData, onNoahVisibilityChange, onSatelliteDateChange, preview]);
+
+    useEffect(() => {
+        const map = mapInstance.current;
+        if (!map) return undefined;
+
+        const location = preview ? previewLocation : coords;
+        const updateMarker = () => {
+            userLocationLayers.current.marker?.remove();
+            userLocationLayers.current.accuracy?.remove();
+            userLocationLayers.current = { marker: null, accuracy: null };
+            const position = location && [location.latitude, location.longitude];
+            if (!position || (preview && !map.getBounds().contains(position))) return;
+
+            userLocationLayers.current.marker = L.circleMarker(position, {
+                radius: 8,
+                color: "#fff",
+                weight: 3,
+                fillColor: "#2563eb",
+                fillOpacity: 1,
+            }).addTo(map).bindPopup(preview ? "You are here" : "Your location");
+            if (!preview && location.accuracy > 0) {
+                userLocationLayers.current.accuracy = L.circle(position, {
+                    radius: location.accuracy,
+                    color: "#2563eb",
+                    fillColor: "#2563eb",
+                    fillOpacity: 0.12,
+                    weight: 1,
+                }).addTo(map);
+            }
+        };
+        updateMarker();
+        map.on("moveend", updateMarker);
+        return () => {
+            map.off("moveend", updateMarker);
+            userLocationLayers.current.marker?.remove();
+            userLocationLayers.current.accuracy?.remove();
+            userLocationLayers.current = { marker: null, accuracy: null };
+        };
+    }, [coords, preview, previewLocation]);
 
     useEffect(() => {
         const metadata = gfmMetadata.current;
@@ -685,84 +745,106 @@ function FloodMapLeaflet({
         ).addTo(mapInstance.current).bindPopup(createReportPopup(report)));
     }, [floodReports]);
 
+    function toggleRadar(visible) {
+        radarVisibleRef.current = visible;
+        setRadarVisible(visible);
+        if (!radarLayer.current || !mapInstance.current) return;
+        if (visible) radarLayer.current.addTo(mapInstance.current);
+        else radarLayer.current.remove();
+    }
+
+    function toggleEstimatedRaster(visible) {
+        estimatedRasterVisibleRef.current = visible;
+        setEstimatedRasterVisible(visible);
+        const layer = estimatedRasterLayerRef.current;
+        if (!layer || !mapInstance.current) return;
+        if (visible) layer.addTo(mapInstance.current);
+        else layer.remove();
+    }
+
+    function toggleNoah(visible) {
+        const map = mapInstance.current;
+        const layer = hazardLayerRef.current;
+        if (!map || !layer) return;
+        if (visible) map.addLayer(layer);
+        else map.removeLayer(layer);
+    }
+
     return (
-        <div className={`relative h-full overflow-hidden bg-slate-200 ${preview ? "min-h-0 flood-map-preview" : "min-h-[24rem]"}`}>
+        <div className={`relative h-full overflow-hidden bg-slate-200 ${preview ? "min-h-0 flood-map-preview" : "min-h-[24rem] flood-map-full"}`}>
             <div ref={mapElement} className={`h-full w-full ${preview ? "min-h-0" : "min-h-[24rem]"}`} aria-label={`${preview ? "Preview of" : "Interactive"} Batangas City flood hazard map`} />
-            {!preview && <div className="flood-map-date-control absolute left-3 top-3 z-[400] rounded-lg bg-white/95 px-3 py-2 shadow-card">
-                <label htmlFor="flood-map-date">Satellite date</label>
-                <input
-                    id="flood-map-date"
-                    type="date"
-                    value={gfmDate}
-                    min={gfmRange.min}
-                    max={gfmRange.max}
-                    onChange={(event) => setGfmDate(event.target.value)}
-                    disabled={!gfmMetadata.current}
-                />
+            {!preview && <div className="flood-map-layers absolute right-3 top-3 z-[650]">
+                <button
+                    type="button"
+                    className="flood-map-panel-button"
+                    aria-expanded={layersOpen}
+                    aria-controls="flood-map-layers-panel"
+                    onClick={() => setLayersOpen((open) => !open)}
+                >
+                    Layers
+                </button>
+                {layersOpen && <div id="flood-map-layers-panel" className="flood-map-panel">
+                    <label className="flood-map-layer-option">
+                        <input type="checkbox" checked={radarVisible} onChange={(event) => toggleRadar(event.target.checked)} />
+                        <span>Rain radar</span>
+                    </label>
+                    <label className="flood-map-layer-option">
+                        <input
+                            type="checkbox"
+                            checked={estimatedRasterVisible}
+                            onChange={(event) => toggleEstimatedRaster(event.target.checked)}
+                        />
+                        <span>Estimated flood risk</span>
+                    </label>
+                    <label className="flood-map-layer-option">
+                        <input type="checkbox" checked={noahVisible} onChange={(event) => toggleNoah(event.target.checked)} />
+                        <span>Flood-prone areas (NOAH)</span>
+                    </label>
+                    <label className="flood-map-date-control">
+                        <span>Satellite date</span>
+                        <input
+                            type="date"
+                            value={gfmDate}
+                            min={gfmRange.min}
+                            max={gfmRange.max}
+                            onChange={(event) => setGfmDate(event.target.value)}
+                            disabled={!gfmMetadata.current}
+                            aria-label="Satellite date"
+                        />
+                    </label>
+                </div>}
             </div>}
-            {!preview && <button
-                type="button"
-                onClick={() => {
-                    setRadarVisible((visible) => {
-                        const nextVisible = !visible;
-                        radarVisibleRef.current = nextVisible;
-                        if (radarLayer.current) {
-                            if (nextVisible) radarLayer.current.addTo(mapInstance.current);
-                            else radarLayer.current.remove();
-                        }
-                        return nextVisible;
-                    });
-                }}
-                className="flood-map-radar-toggle absolute right-3 z-[400] rounded-lg bg-white/95 px-3 py-2 text-xs font-semibold text-text shadow-card hover:bg-white"
-                aria-pressed={radarVisible}
-            >
-                {radarVisible ? "Hide radar" : "Show radar"}
-            </button>}
-            {!preview && noahVisible && <div className="flood-map-noah-card pointer-events-none absolute left-3 z-[400] rounded-xl bg-white/90 px-3 py-2 text-xs shadow-card backdrop-blur">
-                <p className="font-semibold text-text">Flood-Prone Areas</p>
-                <p className="text-[0.65rem] text-text/60">Project NOAH 25-year hazard model</p>
-                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-[#facc15]" />Low susceptibility</span>
-                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-[#f97316]" />Medium susceptibility</span>
-                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-[#991b1b]" />High susceptibility</span>
-                </div>
-                {noahStatus === "loading" && <p className="mt-2 text-text/60">Loading flood-prone areas...</p>}
-                {noahStatus === "error" && <p className="mt-2 text-risk-high">Unable to load flood-prone areas.</p>}
+            {!preview && <div className="flood-map-legend absolute bottom-3 left-3 z-[650]">
+                {legendOpen && <div id="flood-map-legend-panel" className="flood-map-panel flood-map-legend-panel">
+                    <p className="font-semibold">Estimated flood risk</p>
+                    <div className="flood-map-legend-classes">
+                        <LegendCard variant="estimated-low" label="Low" />
+                        <LegendCard variant="estimated-medium" label="Medium" />
+                        <LegendCard variant="estimated-high" label="High" />
+                    </div>
+                    <div className="flood-map-legend-symbols">
+                        <span><i className="flood-map-symbol flood-map-symbol-report">!</i> Flood report</span>
+                        <span><i className="flood-map-symbol flood-map-symbol-evacuation">⌂</i> Evacuation center</span>
+                        <span><i className="flood-map-symbol flood-map-symbol-satellite" /> Satellite flood data</span>
+                    </div>
+                    <p className="flood-map-legend-note">Estimated from rainfall — not observed flooding.</p>
+                </div>}
+                <button
+                    type="button"
+                    className="flood-map-panel-button"
+                    aria-expanded={legendOpen}
+                    aria-controls="flood-map-legend-panel"
+                    onClick={() => setLegendOpen((open) => !open)}
+                >
+                    Legend
+                </button>
             </div>}
-            {!preview && <div className="flood-map-estimated-card pointer-events-none absolute left-3 z-[400] rounded-xl bg-white/90 px-3 py-2 text-xs shadow-card backdrop-blur">
-                <p className="font-semibold text-text">Estimated Flood Risk</p>
-                <p className="text-[0.65rem] text-text/60">Rainfall + Project NOAH susceptibility</p>
-                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#facc15]" />Low</span>
-                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#f97316]" />Medium</span>
-                    <span><i className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-[#dc2626]" />High</span>
-                </div>
-                <p className="mt-2 text-text/70">Estimated from rainfall — not observed flooding.</p>
-                {estimatedRasterUpdatedAt
-                    ? <p className="mt-1 text-text/60">Updated at {formatPhtTimestamp(estimatedRasterUpdatedAt)}</p>
-                    : <p className="mt-1 text-text/60">
-                        {estimatedRasterStatus === "loading" ? "Loading estimated layer..." : "Estimated layer unavailable."}
-                    </p>}
-                {estimatedRasterStale && <p className="mt-1 font-semibold text-amber-700">May be outdated</p>}
-            </div>}
-            {!preview && <div className="flood-map-risk-card pointer-events-none absolute left-3 z-[400] rounded-xl bg-white/90 px-3 py-2 text-xs shadow-card backdrop-blur">
-                <p className="mt-1 font-semibold text-text">
-                    Today's estimated risk: {estimatedRisk[0].toUpperCase() + estimatedRisk.slice(1)}
-                </p>
-                <p className="text-text/70">
-                    Updated at {formatWeatherUpdatedAt(currentWeather?.lastUpdated)}
-                </p>
-            </div>}
-            {!preview && <p className="flood-map-satellite-note pointer-events-none absolute right-3 z-[400] max-w-[16rem] rounded-xl bg-white/90 px-3 py-2 text-xs text-text shadow-card backdrop-blur">
-                {gfmStatus === "loaded"
-                    ? `Satellite data for ${gfmDate}. Not live.`
-                    : gfmStatus === "empty"
-                        ? `No flooding detected in the satellite data for ${gfmDate || "the selected date"}.`
-                        : "Loading satellite flood data..."}
-            </p>}
-            {!preview && mapError && (
-                <p className="flood-map-error absolute z-[400] max-w-[15rem] rounded-lg bg-white/95 px-3 py-2 text-xs text-text shadow-card">
-                    {mapError}
+            {!preview && statusMessage && statusVisible && (
+                <p
+                    role={statusMessage.persistent ? "alert" : "status"}
+                    className={`flood-map-status absolute left-1/2 z-[650] -translate-x-1/2 ${statusMessage.persistent ? "flood-map-status-error" : ""}`}
+                >
+                    {statusMessage.text}
                 </p>
             )}
         </div>

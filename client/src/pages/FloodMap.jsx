@@ -147,10 +147,10 @@ function FloodMap() {
         normal: "bg-safe",
     };
     return (
-        <div className="mx-auto max-w-[1600px] px-4 py-3 lg:h-[calc(100dvh-5rem)] lg:overflow-hidden">
-            <section className="grid gap-4 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                <div className="flex flex-col gap-2 lg:h-full lg:min-h-0  bg-white p-1 rounded-xl ">
-                    <div className="h-[50dvh] min-h-0 flex-1 lg:h-full">
+        <div className="mx-auto max-w-[1600px] px-4 py-2 lg:h-full lg:min-h-0 lg:overflow-hidden">
+            <section className="grid gap-3 lg:h-full lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                <div className="flex min-h-0 flex-col gap-2 rounded-xl bg-white p-1 lg:h-full">
+                    <div className="h-[58dvh] min-h-[16rem] shrink-0 lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
                         <FloodMapLeaflet
                             weatherData={weather ? [weather] : []}
                             facilityData={evacuationDestinations}
@@ -159,18 +159,8 @@ function FloodMap() {
                             onNoahVisibilityChange={setNoahVisible}
                         />
                     </div>
-                    <div className="flood-page-legend-strip">
-                        <span className="font-bold text-text">Map data:</span>
-                        <span className="flood-page-legend-item"><span className="flood-legend-admin" /> Official reports</span>
-                        <span className="flood-page-legend-item"><span className="flood-legend-satellite" /> Satellite flood</span>
-                        <span className="flood-page-legend-item"><i className="bg-risk-high" /> Evacuate</span>
-                        <span className="flood-page-legend-item"><i className="bg-risk-moderate" /> Alert</span>
-                        <span className="flood-page-legend-item"><i className="bg-risk-low" /> Monitor</span>
-                        <span className="flood-page-legend-item"><i className="bg-safe" /> Normal</span>
-                        <span className="flood-page-legend-item"><i className="bg-[#2e9eac]" /> Evacuation center</span>
-                    </div>
                 </div>
-                <div className="flex flex-col gap-3 lg:h-full lg:overflow-y-auto flood-sidebar-scroll lg:pr-1">
+                <div className="flex flex-col gap-2.5 lg:h-full lg:min-h-0 lg:overflow-y-auto flood-sidebar-scroll lg:pr-1">
                     <div className="grid grid-cols-2 gap-2.5">
                         {statusCards.map(([label, key, value]) => (
                             <StatCard
@@ -183,7 +173,7 @@ function FloodMap() {
                         ))}
                     </div>
 
-                    <article className="rounded-xl bg-card p-3 shadow-card">
+                    <article className="rounded-xl bg-card p-2.5 shadow-card">
                         <header className="flex items-start justify-between gap-3">
                             <div>
                                 <p className="text-[10px] font-semibold uppercase tracking-wide text-text/50">Flood reports</p>
@@ -193,12 +183,12 @@ function FloodMap() {
                                 {officialLevel ? `${officialLevel.icon} ${officialLevel.label}` : "No data"}
                             </span>
                         </header>
-                        <div className="mt-2.5 divide-y divide-slate-100 text-xs">
-                            <p className="flex justify-between gap-3 py-1.5 first:pt-0"><span className="text-text/60">Active reports</span><strong>{reportsLoaded ? floodReports.length : "No data"}</strong></p>
-                            <p className="flex justify-between gap-3 py-1.5"><span className="text-text/60">Estimated rainfall</span><strong>{Number.isFinite(rainfall) ? `${rainfall.toFixed(1)} mm/hr` : "No data"}</strong></p>
-                            <p className="flex justify-between gap-3 py-1.5 last:pb-0"><span className="text-text/60">Satellite data</span><strong className="text-right">{satelliteDate ? `For ${satelliteDate}` : "No data"}</strong></p>
+                        <div className="mt-2 divide-y divide-slate-100 text-xs">
+                            <p className="flex justify-between gap-3 py-1 first:pt-0"><span className="text-text/60">Active reports</span><strong>{reportsLoaded ? floodReports.length : "No data"}</strong></p>
+                            <p className="flex justify-between gap-3 py-1"><span className="text-text/60">Estimated rainfall</span><strong>{Number.isFinite(rainfall) ? `${rainfall.toFixed(1)} mm/hr` : "No data"}</strong></p>
+                            <p className="flex justify-between gap-3 py-1 last:pb-0"><span className="text-text/60">Satellite data</span><strong className="text-right">{satelliteDate ? `For ${satelliteDate}` : "No data"}</strong></p>
                         </div>
-                        <div className="mt-2">
+                        <div className="mt-1.5">
                             <p className="flood-estimate-note text-[10px]">Rainfall is estimated; satellite data is separate from official status.</p>
                         </div>
                     </article>
