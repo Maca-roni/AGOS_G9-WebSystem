@@ -1,4 +1,5 @@
 import {Link} from "react-router-dom";
+import { safeUrl } from "../lib/safeUrl";
 
 function ServiceCard({ icon, title, description, to }) {
 
@@ -19,7 +20,7 @@ function ServiceCard({ icon, title, description, to }) {
         </div>
 
         {isAnchor ? (
-                <a href={to} className="bg-secondary text-white px-8 py-2 rounded-lg hover:bg-secondary-hover transition-colors mx-auto">
+                <a href={safeUrl(to)} className="bg-secondary text-white px-8 py-2 rounded-lg hover:bg-secondary-hover transition-colors mx-auto">
                     View
                 </a>
             ) : (

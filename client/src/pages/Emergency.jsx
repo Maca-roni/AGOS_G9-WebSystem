@@ -15,6 +15,7 @@ import {
     listActiveHotlines,
     subscribeToPublicResourceChanges,
 } from "../services/resourceDirectoryService";
+import { safeUrl } from "../lib/safeUrl";
 
 const hasNumber = (item) =>
     Boolean(item) && typeof item.number === "string" && item.number.trim().length > 0;
@@ -285,7 +286,7 @@ const natHotlines = [
                                 className="bg-white sm:[&:last-child:nth-child(odd)]:col-span-2"
                             >
                                 <a
-                                    href={toTel(number)}
+                                    href={safeUrl(toTel(number))}
                                     aria-label={`Call ${label} at ${number}`}
                                     className="group flex min-h-24 items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-primary/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                                 >
@@ -340,7 +341,7 @@ const natHotlines = [
 
                                 <ul className="flex flex-col">
                                     {numbers.map((line) => {
-                                        const href = getHref(line);
+                                        const href = safeUrl(getHref(line));
 
                                         return (
                                             <li key={line}>

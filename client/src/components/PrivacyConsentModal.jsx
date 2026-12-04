@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, ShieldCheck } from "lucide-react";
+import { safeUrl } from "../lib/safeUrl";
 
 // TODO: replace with the real administrator contact before launch
 const ADMIN_EMAIL = "admin.agos@gmail.com";
@@ -202,7 +203,7 @@ function PrivacyConsentModal({
                         <h3 className={sectionHeadingClass}>Questions or requests</h3>
                         <p className={paragraphClass}>
                             Contact the administrator at{" "}
-                            <a href={`mailto:${ADMIN_EMAIL}`} className={linkClass}>
+                            <a href={safeUrl(`mailto:${ADMIN_EMAIL}`)} className={linkClass}>
                                 {ADMIN_EMAIL}
                             </a>
                             .

@@ -20,6 +20,7 @@ import {
     isExpired,
     reportsMatch,
 } from "../../lib/adminRules";
+import { safeUrl } from "../../lib/safeUrl";
 import EmptyState from "../../components/admin/EmptyState";
 import ErrorState from "../../components/admin/ErrorState";
 import StatusPill from "../../components/admin/StatusPill";
@@ -410,7 +411,7 @@ function ReportDetails({
             <div className="mt-4 flex min-h-28 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-background text-xs text-text/50">
                 {report.photoUrl ? (
                     <img
-                        src={report.photoUrl}
+                        src={safeUrl(report.photoUrl)}
                         alt="Submitted report"
                         className="max-h-40 object-contain"
                     />
