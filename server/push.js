@@ -105,7 +105,9 @@ export function createPushRateLimiter({ limit = 5, windowMs = 60_000, now = Date
 
         const recent = buckets.get(userId) || [];
         if (recent.length >= limit) {
-            throw httpError("Too many push notifications. Please try again in a minute.", 429);
+            const error = httpError("Too many push notifications. Please try again in a minute.", 429);
+            error.retryAfterSeconds = Math.max(1, Math.ceil((recent[0] + windowMs - timestamp) / 1000));
+            throw error;
         }
         recent.push(timestamp);
         buckets.set(userId, recent);
@@ -121,7 +123,16 @@ export function createPushSendHandler({ requireAdmin, readBody, sendJson, rateLi
             const result = await deliver(payload, admin);
             sendJson(response, 200, result);
         } catch (error) {
-            sendJson(response, error.status || 400, { error: error.message || "Invalid request." });
+            const status = error.status || 500;
+            if (status >= 500) {
+                console.error(`Request ${request.requestId || "unknown"} failed unexpectedly.`, error);
+            }
+            if (error.retryAfterSeconds) {
+                response.setHeader?.("Retry-After", String(error.retryAfterSeconds));
+            }
+            sendJson(response, status, {
+                error: status >= 500 ? "An unexpected error occurred." : error.message,
+            });
         }
     };
 }

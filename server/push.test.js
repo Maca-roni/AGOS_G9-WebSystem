@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPushSendHandler, validatePushPayload } from "./push.js";
+import { createPushRateLimiter, createPushSendHandler, validatePushPayload } from "./push.js";
 
 function createResponse() {
     return {
@@ -87,4 +87,23 @@ test("push payload enforces size, target shape, and same-site URLs", () => {
         () => validatePushPayload({ title: "Notice", body: "Message", url: "https://example.com" }),
         /same-site path/,
     );
+});
+
+test("push rate limits expose the remaining delay for Retry-After", () => {
+    let timestamp = 10_000;
+    const limiter = createPushRateLimiter({
+        limit: 1,
+        windowMs: 60_000,
+        now: () => timestamp,
+    });
+    limiter("admin-id");
+
+    assert.throws(() => limiter("admin-id"), (error) => {
+        assert.equal(error.status, 429);
+        assert.equal(error.retryAfterSeconds, 60);
+        return true;
+    });
+
+    timestamp += 60_000;
+    assert.doesNotThrow(() => limiter("admin-id"));
 });

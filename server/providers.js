@@ -84,10 +84,13 @@ export function createProviderRequests({ config, fetchImpl = fetch, timeoutMs = 
                 parts: [{ text: content }],
             }));
             const data = await requestJson(
-                `${GEMINI_URL}/${encodeURIComponent(config.models.gemini)}:generateContent?key=${encodeURIComponent(config.keys.gemini)}`,
+                `${GEMINI_URL}/${encodeURIComponent(config.models.gemini)}:generateContent`,
                 {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": config.keys.gemini,
+                    },
                     body: JSON.stringify({
                         systemInstruction: { parts: [{ text: DRRM_SYSTEM_PROMPT }] },
                         contents,
