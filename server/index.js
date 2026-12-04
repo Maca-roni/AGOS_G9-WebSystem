@@ -11,7 +11,12 @@ import {
     writeFloodReports,
 } from "./floodReportsStore.js";
 import { createCache } from "./cache.js";
-import { createPushRateLimiter, createPushSendHandler, createPushSender } from "./push.js";
+import {
+    createPushRateLimiter,
+    createPushSendHandler,
+    createPushSender,
+    getPushConfigStatus,
+} from "./push.js";
 import { createSupabaseHeaders } from "./supabaseHeaders.js";
 import { createWeatherCache } from "./weather.js";
 import { startFloodRasterScheduler } from "./floodRaster/scheduler.js";
@@ -24,6 +29,7 @@ const HEALTH_INFO = {
     version: SERVER_VERSION,
     commit: process.env.RENDER_GIT_COMMIT || null,
     build: "weather-fallback-v1",
+    push: getPushConfigStatus(config),
 };
 const weatherCache = createWeatherCache({
     contactEmail: config.weatherContactEmail,
@@ -171,8 +177,14 @@ async function requireAdmin(request) {
         error.status = 401;
         throw error;
     }
-    if (!config.supabaseUrl || !config.supabaseKey) {
-        const error = new Error("Server authentication is not configured.");
+    const missingAuth = [
+        !config.supabaseUrl && "SUPABASE_URL",
+        !config.supabaseKey && "SUPABASE_PUBLISHABLE_KEY",
+    ].filter(Boolean);
+    if (missingAuth.length) {
+        const error = new Error(
+            `Server authentication is not configured (missing: ${missingAuth.join(", ")}).`,
+        );
         error.status = 503;
         throw error;
     }
@@ -191,7 +203,12 @@ async function requireAdmin(request) {
         });
     } catch (cause) {
         console.error("Supabase auth request failed. Check SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.", cause);
-        const error = new Error("Unable to reach Supabase to verify the session (check SUPABASE_URL and keys on the server).");
+        const error = new Error("Unable to reach Supabase to verify the session (check SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY).");
+        error.status = 502;
+        throw error;
+    }
+    if (userResponse.status >= 500) {
+        const error = new Error(`Unable to verify session (Supabase ${userResponse.status}).`);
         error.status = 502;
         throw error;
     }
@@ -200,7 +217,15 @@ async function requireAdmin(request) {
         error.status = 401;
         throw error;
     }
-    const user = await userResponse.json();
+    let user;
+    try {
+        user = await userResponse.json();
+    } catch (cause) {
+        console.error("Supabase auth returned invalid JSON.", cause);
+        const error = new Error("Unable to verify session (invalid Supabase response).");
+        error.status = 502;
+        throw error;
+    }
     let profileResponse;
     try {
         profileResponse = await fetch(
@@ -215,7 +240,12 @@ async function requireAdmin(request) {
         );
     } catch (cause) {
         console.error("Supabase profile request failed. Check SUPABASE_SERVICE_ROLE_KEY for stray quotes or line breaks.", cause);
-        const error = new Error("Unable to verify administrator access (check the Supabase keys on the server).");
+        const error = new Error("Unable to verify administrator access (check SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).");
+        error.status = 502;
+        throw error;
+    }
+    if (profileResponse.status >= 500 || profileResponse.status === 401) {
+        const error = new Error(`Unable to verify administrator access (Supabase ${profileResponse.status}).`);
         error.status = 502;
         throw error;
     }
@@ -224,7 +254,15 @@ async function requireAdmin(request) {
         error.status = 403;
         throw error;
     }
-    const profiles = await profileResponse.json();
+    let profiles;
+    try {
+        profiles = await profileResponse.json();
+    } catch (cause) {
+        console.error("Supabase profile lookup returned invalid JSON.", cause);
+        const error = new Error("Unable to verify administrator access (invalid Supabase response).");
+        error.status = 502;
+        throw error;
+    }
     if (String(profiles[0]?.role || "").toLowerCase() !== "admin") {
         const error = new Error("Administrator access is required.");
         error.status = 403;
@@ -394,8 +432,9 @@ const server = createServer(async (request, response) => {
         if (error.retryAfterSeconds) {
             response.setHeader("Retry-After", String(error.retryAfterSeconds));
         }
+        const exposeMessage = status < 500 || status === 502 || status === 503;
         sendJson(response, status, {
-            error: status >= 500 ? "An unexpected error occurred." : error.message,
+            error: exposeMessage ? error.message : "An unexpected error occurred.",
             ...(error.fields ? { fields: error.fields } : {}),
         });
     }

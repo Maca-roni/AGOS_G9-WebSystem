@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPushRateLimiter, createPushSendHandler, validatePushPayload } from "./push.js";
+import {
+    createPushRateLimiter,
+    createPushSendHandler,
+    createPushSender,
+    getPushConfigStatus,
+    validatePushPayload,
+} from "./push.js";
 
 function createResponse() {
     return {
@@ -106,4 +112,102 @@ test("push rate limits expose the remaining delay for Retry-After", () => {
 
     timestamp += 60_000;
     assert.doesNotThrow(() => limiter("admin-id"));
+});
+
+test("push send handler exposes 502/503 messages and masks unexpected 500 errors", async () => {
+    const response503 = createResponse();
+    const handler503 = createHandler({
+        requireAdmin: async () => ({ id: "admin-id" }),
+        payload: { title: "Alert", body: "Message" },
+        deliver: async () => {
+            const error = new Error("Push notifications are not configured on the server (missing: VAPID_PRIVATE_KEY).");
+            error.status = 503;
+            throw error;
+        },
+    });
+    await handler503({ headers: {} }, response503);
+    assert.equal(response503.status, 503);
+    assert.match(response503.body.error, /VAPID_PRIVATE_KEY/);
+
+    const response502 = createResponse();
+    const handler502 = createHandler({
+        requireAdmin: async () => ({ id: "admin-id" }),
+        payload: { title: "Alert", body: "Message" },
+        deliver: async () => {
+            const error = new Error("Unable to read push data (Supabase 401).");
+            error.status = 502;
+            throw error;
+        },
+    });
+    await handler502({ headers: {} }, response502);
+    assert.equal(response502.status, 502);
+    assert.equal(response502.body.error, "Unable to read push data (Supabase 401).");
+
+    const response500 = createResponse();
+    const handler500 = createHandler({
+        requireAdmin: async () => ({ id: "admin-id" }),
+        payload: { title: "Alert", body: "Message" },
+        deliver: async () => {
+            throw new Error("internal database password leaked");
+        },
+    });
+    await handler500({ headers: {} }, response500);
+    assert.equal(response500.status, 500);
+    assert.equal(response500.body.error, "An unexpected error occurred.");
+});
+
+test("getPushConfigStatus and createPushSender report missing setting names without leaking values", async () => {
+    const partialConfig = {
+        supabaseUrl: "https://secret-project.supabase.co",
+        supabaseServiceRoleKey: "super-secret-service-role-value",
+        vapidPublicKey: "secret-vapid-public-value",
+        vapidPrivateKey: "",
+        vapidSubject: "",
+    };
+
+    const status = getPushConfigStatus(partialConfig);
+    assert.deepEqual(status, {
+        configured: false,
+        missing: ["VAPID_PRIVATE_KEY", "VAPID_SUBJECT"],
+    });
+
+    const deliver = createPushSender({
+        config: partialConfig,
+        webPush: { setVapidDetails: () => {} },
+    });
+
+    await assert.rejects(
+        () => deliver({ title: "Test", body: "Body", url: "/announcements", severity: "info" }, { id: "admin-id" }),
+        (error) => {
+            assert.equal(error.status, 503);
+            assert.match(error.message, /VAPID_PRIVATE_KEY, VAPID_SUBJECT/);
+            assert.doesNotMatch(error.message, /super-secret-service-role-value/);
+            assert.doesNotMatch(error.message, /secret-vapid-public-value/);
+            assert.doesNotMatch(error.message, /secret-project\.supabase\.co/);
+            return true;
+        },
+    );
+});
+
+test("createPushSender wraps Supabase fetch failures as 502", async () => {
+    const deliver = createPushSender({
+        config: {
+            supabaseUrl: "https://project.supabase.co",
+            supabaseServiceRoleKey: "service-role",
+            vapidPublicKey: "pub",
+            vapidPrivateKey: "priv",
+            vapidSubject: "mailto:admin@example.com",
+        },
+        webPush: { setVapidDetails: () => {} },
+        fetchImpl: async () => ({ ok: false, status: 401 }),
+    });
+
+    await assert.rejects(
+        () => deliver({ title: "Test", body: "Body", url: "/announcements", severity: "info" }, { id: "admin-id" }),
+        (error) => {
+            assert.equal(error.status, 502);
+            assert.equal(error.message, "Unable to read push data (Supabase 401).");
+            return true;
+        },
+    );
 });

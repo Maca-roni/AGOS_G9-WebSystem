@@ -131,8 +131,9 @@ export function createPushSendHandler({ requireAdmin, readBody, sendJson, rateLi
             if (error.retryAfterSeconds) {
                 response.setHeader?.("Retry-After", String(error.retryAfterSeconds));
             }
+            const exposeMessage = status < 500 || status === 502 || status === 503;
             sendJson(response, status, {
-                error: status >= 500 ? "An unexpected error occurred." : error.message,
+                error: exposeMessage ? error.message : "An unexpected error occurred.",
             });
         }
     };
@@ -163,6 +164,21 @@ function validPushSubscription(subscription) {
     }
 }
 
+export function getPushConfigStatus(config = {}) {
+    const missing = [
+        !config.supabaseUrl && "SUPABASE_URL",
+        !config.supabaseServiceRoleKey && "SUPABASE_SERVICE_ROLE_KEY",
+        !config.vapidPublicKey && "VAPID_PUBLIC_KEY",
+        !config.vapidPrivateKey && "VAPID_PRIVATE_KEY",
+        !config.vapidSubject && "VAPID_SUBJECT",
+    ].filter(Boolean);
+
+    return {
+        configured: missing.length === 0,
+        missing,
+    };
+}
+
 export function createPushSender({ config, webPush, fetchImpl = fetch }) {
     async function fetchRows(table, filters = {}) {
         const rows = [];
@@ -178,14 +194,20 @@ export function createPushSender({ config, webPush, fetchImpl = fetch }) {
                 );
             } catch (cause) {
                 console.error(`Supabase request for ${table} failed.`, cause);
-                throw httpError("Unable to reach Supabase to read push subscriptions.", 502);
+                throw httpError("Unable to reach Supabase to read push data.", 502);
             }
             if (!response.ok) {
                 console.error(`Supabase returned ${response.status} for ${table}.`);
-                throw httpError(`Unable to read push notification data (Supabase ${response.status}). Check the service role key and that the push_subscriptions table exists.`, 502);
+                throw httpError(`Unable to read push data (Supabase ${response.status}).`, 502);
             }
-            const page = await response.json();
-            if (!Array.isArray(page)) throw httpError("Supabase returned invalid push data.", 502);
+            let page;
+            try {
+                page = await response.json();
+            } catch (cause) {
+                console.error(`Supabase returned invalid JSON for ${table}.`, cause);
+                throw httpError("Unable to read push data (invalid Supabase response).", 502);
+            }
+            if (!Array.isArray(page)) throw httpError("Unable to read push data (invalid Supabase response).", 502);
             rows.push(...page);
             if (page.length < PAGE_SIZE) return rows;
         }
@@ -234,9 +256,12 @@ export function createPushSender({ config, webPush, fetchImpl = fetch }) {
     }
 
     return async (payload, admin) => {
-        if (!config.supabaseUrl || !config.supabaseServiceRoleKey
-            || !config.vapidPublicKey || !config.vapidPrivateKey || !config.vapidSubject) {
-            throw httpError("Push notifications are not configured on the server.", 503);
+        const pushStatus = getPushConfigStatus(config);
+        if (!pushStatus.configured) {
+            throw httpError(
+                `Push notifications are not configured on the server (missing: ${pushStatus.missing.join(", ")}).`,
+                503,
+            );
         }
 
         try {
@@ -246,7 +271,10 @@ export function createPushSender({ config, webPush, fetchImpl = fetch }) {
                 config.vapidPrivateKey,
             );
         } catch {
-            throw httpError("The server's VAPID credentials are invalid.", 503);
+            throw httpError(
+                "Invalid VAPID configuration (check VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT).",
+                503,
+            );
         }
 
         const rows = await fetchRows("push_subscriptions", {
