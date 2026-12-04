@@ -36,7 +36,7 @@ const getAnnouncements = async () => {
         listPublicCommunications(),
         getAutomatedMonitoring(),
     ]);
-    const isMockMode = import.meta.env.VITE_USE_MOCK_ADMIN !== "false";
+    const isMockMode = import.meta.env.VITE_USE_MOCK_ADMIN === "true";
     const baseData = isMockMode
         ? mockAnnouncementsData
         : defaultAnnouncementsData;

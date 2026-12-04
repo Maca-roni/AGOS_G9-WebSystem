@@ -1,6 +1,11 @@
 import { supabase } from "../../lib/supabaseClient";
 import { recordAudit } from "./auditService";
 import { isExpired } from "../../lib/adminRules";
+import {
+    detectReportImageType,
+    MAX_REPORT_IMAGE_SIZE,
+    MAX_REPORT_IMAGES,
+} from "../../lib/imageValidation";
 
 const mediaBucket = import.meta.env.VITE_REPORT_MEDIA_BUCKET || "report-media";
 const reportTypeValues = {
@@ -123,10 +128,20 @@ export async function submitReport(input) {
     const locationText = input.locationText?.trim() || "";
     const description = input.details?.trim() || "";
     const files = input.images || [];
+    if (!Array.isArray(files)) throw new Error("Report photos must be a file list.");
     if (locationText.length < 2 || locationText.length > 240) throw new Error("Please provide a location between 2 and 240 characters.");
     if (description.length > 2000) throw new Error("Report details must be 2,000 characters or fewer.");
-    if (files.length > 5) throw new Error("You can attach up to five photos.");
-    if (files.some((file) => !file.type.startsWith("image/") || file.size > 5 * 1024 * 1024)) throw new Error("Each attachment must be an image no larger than 5 MB.");
+    if (files.length > MAX_REPORT_IMAGES) {
+        throw new Error(`You can attach up to ${MAX_REPORT_IMAGES} photos.`);
+    }
+    const detectedTypes = await Promise.all(files.map((file) => detectReportImageType(file)));
+    if (files.some((file, index) => (
+        file.size > MAX_REPORT_IMAGE_SIZE
+        || !detectedTypes[index]
+        || detectedTypes[index] !== file.type
+    ))) {
+        throw new Error("Each attachment must be a valid JPEG, PNG, or WebP image no larger than 5 MB.");
+    }
 
     const user = await getCurrentUser();
     const reportPayload = {
@@ -147,20 +162,22 @@ export async function submitReport(input) {
 
     const uploadedPaths = [];
     try {
-        for (const file of files) {
-            const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-            const storagePath = `${user.id}/${report.id}/${crypto.randomUUID()}-${safeName}`;
+        for (let index = 0; index < files.length; index += 1) {
+            const file = files[index];
+            const actualType = detectedTypes[index];
+            const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[actualType];
+            const storagePath = `${user.id}/${report.id}/${crypto.randomUUID()}.${extension}`;
             const { error: uploadError } = await supabase.storage.from(mediaBucket).upload(storagePath, file, {
                 cacheControl: "3600",
                 upsert: false,
-                contentType: file.type,
+                contentType: actualType,
             });
             if (uploadError) throw new Error("Report photo upload was rejected. Confirm the report-media bucket and policies are configured.");
             uploadedPaths.push(storagePath);
             const { error: mediaError } = await supabase.from("report_media").insert({
                 report_id: report.id,
                 storage_path: storagePath,
-                media_type: file.type,
+                media_type: actualType,
                 file_size: file.size,
             });
             if (mediaError) throw new Error("Report photo metadata could not be saved.");

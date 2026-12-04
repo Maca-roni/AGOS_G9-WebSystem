@@ -188,7 +188,7 @@ function PrivacyConsentModal({
                                 <a
                                     href="https://privacy.gov.ph"
                                     target="_blank"
-                                    rel="noreferrer"
+                                    rel="noopener noreferrer"
                                     className={linkClass}
                                 >
                                     privacy.gov.ph

@@ -1,7 +1,7 @@
 import { supabase } from "../../lib/supabaseClient";
 import { auditLog } from "./mockData";
 
-const useMockAdmin = import.meta.env.VITE_USE_MOCK_ADMIN !== "false";
+const useMockAdmin = import.meta.env.VITE_USE_MOCK_ADMIN === "true";
 
 export async function recordAudit(action, entity, entityId, details = {}) {
     if (useMockAdmin) {

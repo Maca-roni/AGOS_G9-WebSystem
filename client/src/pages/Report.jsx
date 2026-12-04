@@ -17,6 +17,11 @@ import {
   submitReport,
   withdrawReport,
 } from "../services/admin/reportsService";
+import {
+  detectReportImageType,
+  MAX_REPORT_IMAGE_SIZE,
+  MAX_REPORT_IMAGES,
+} from "../lib/imageValidation";
 import { useAuth } from "../contexts/AuthContext";
 import {
   getBarangaysByCity,
@@ -47,6 +52,7 @@ function Report() {
   const [loadingLocations, setLoadingLocations] = useState(false);
   const [details, setDetails] = useState("");
   const [images, setImages] = useState([]);
+  const [imageError, setImageError] = useState("");
   const [loadingLocation, setLoadingLocation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
@@ -57,6 +63,19 @@ function Report() {
   const [withdrawingId, setWithdrawingId] = useState(null);
 
   const fileInputRef = useRef(null);
+  const imagePreviewUrls = useRef(new Map());
+  const pendingImageCount = useRef(0);
+  const isMounted = useRef(false);
+
+  useEffect(() => {
+    const previewUrls = imagePreviewUrls.current;
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+      previewUrls.forEach((url) => URL.revokeObjectURL(url));
+      previewUrls.clear();
+    };
+  }, []);
 
   const loadMyReports = () => {
     if (!user) {
@@ -177,19 +196,62 @@ function Report() {
   };
 
   // Upload images
-  const handleImageUpload = (e) => {
-    const files = Array.from(e.target.files || []);
-    const validFiles = files.filter((file) =>
-      file.type.startsWith("image/")
-    );
+  const handleImageUpload = async (e) => {
+    const input = e.target;
+    const files = Array.from(input.files || []);
+    input.value = "";
+    if (images.length + pendingImageCount.current + files.length > MAX_REPORT_IMAGES) {
+      setImageError(`You can attach up to ${MAX_REPORT_IMAGES} photos.`);
+      return;
+    }
 
-    setImages((prev) => [...prev, ...validFiles].slice(0, 5));
-    e.target.value = "";
+    pendingImageCount.current += files.length;
+    const acceptedFiles = [];
+    let firstError = "";
+    try {
+      for (const file of files) {
+        if (file.size > MAX_REPORT_IMAGE_SIZE) {
+          firstError ||= `${file.name} is larger than 5 MB.`;
+          continue;
+        }
+        let actualType;
+        try {
+          actualType = await detectReportImageType(file);
+        } catch {
+          firstError ||= `${file.name} could not be verified as an image.`;
+          continue;
+        }
+        if (!actualType) {
+          firstError ||= `${file.name} is not a valid JPEG, PNG, or WebP image.`;
+          continue;
+        }
+        const normalizedFile = new File([file], file.name, {
+          type: actualType,
+          lastModified: file.lastModified,
+        });
+        acceptedFiles.push(normalizedFile);
+      }
+    } finally {
+      pendingImageCount.current -= files.length;
+    }
+
+    if (!isMounted.current) return;
+    acceptedFiles.forEach((file) => {
+      imagePreviewUrls.current.set(file, URL.createObjectURL(file));
+    });
+    if (acceptedFiles.length) setImages((previous) => [...previous, ...acceptedFiles]);
+    setImageError(firstError);
   };
 
   // Remove selected image
   const removeImage = (index) => {
-    setImages((prev) => prev.filter((_, i) => i !== index));
+    setImages((previous) => {
+      const removed = previous[index];
+      const previewUrl = imagePreviewUrls.current.get(removed);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      imagePreviewUrls.current.delete(removed);
+      return previous.filter((_, itemIndex) => itemIndex !== index);
+    });
   };
 
   // Submit report
@@ -228,7 +290,13 @@ function Report() {
       setSubmitted(true);
       loadMyReports();
       setDetails("");
+      images.forEach((file) => {
+        const previewUrl = imagePreviewUrls.current.get(file);
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        imagePreviewUrls.current.delete(file);
+      });
       setImages([]);
+      setImageError("");
       setLocation("");
       setCoordinates({ latitude: null, longitude: null });
       setLocationMode("custom");
@@ -433,19 +501,22 @@ function Report() {
                 >
                   <Upload size={21} />
                   <span className="text-xs font-semibold">Add photos</span>
-                  <span className="text-[10px] text-text/45">Up to 5 images</span>
+                  <span className="text-[10px] text-text/45">JPEG, PNG, or WebP · Up to 5 · 5 MB each</span>
                 </button>
 
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   multiple
                   onChange={handleImageUpload}
                   className="hidden"
                 />
               </div>
             </div>
+            {imageError && (
+              <p className="text-sm text-risk-high" role="alert">{imageError}</p>
+            )}
 
             {/* IMAGE PREVIEW */}
             <div className="rounded-xl border border-gray-100 bg-background/60 p-3">
@@ -456,7 +527,11 @@ function Report() {
                     key={`${file.name}-${index}`}
                     className="flex min-w-0 max-w-full items-center gap-2 rounded-md bg-gray-100 p-2 text-xs text-gray-600"
                   >
-                    <ImagePlus size={16} className="shrink-0" />
+                    <img
+                      src={imagePreviewUrls.current.get(file)}
+                      alt={`Selected report photo ${index + 1}`}
+                      className="h-10 w-10 shrink-0 rounded object-cover"
+                    />
 
                     <span className="max-w-[150px] truncate">
                       {file.name}

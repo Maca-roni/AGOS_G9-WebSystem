@@ -6,7 +6,7 @@ import {
     locations as mockLocations,
 } from "./mockData";
 
-const useMockAdmin = import.meta.env.VITE_USE_MOCK_ADMIN !== "false";
+const useMockAdmin = import.meta.env.VITE_USE_MOCK_ADMIN === "true";
 const adminName = "Admin User";
 
 export const ALERT_SEVERITIES = ["safe", "monitor", "affected", "evacuate"];

@@ -9,7 +9,7 @@ export const floodMapConfig = {
     ],
     // OSM public tiles are for light use. Move this URL to a hosted provider such as MapTiler for real traffic.
     tileUrl: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-    tileAttribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>',
+    tileAttribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>',
     hazardDataPath: "/data/batangas-flood-25yr.geojson",
 };
 

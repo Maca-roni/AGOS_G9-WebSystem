@@ -4,7 +4,7 @@ import {
     listCommunicationsAnnouncements,
 } from "./admin/communicationsService";
 
-const useMockAdmin = import.meta.env.VITE_USE_MOCK_ADMIN !== "false";
+const useMockAdmin = import.meta.env.VITE_USE_MOCK_ADMIN === "true";
 
 const STORAGE_KEY = "public_communications_cache";
 let memoryCache = null;
