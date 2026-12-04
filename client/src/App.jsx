@@ -51,9 +51,11 @@ function App() {
         />
         <Route path="/emergency" element={<Emergency />} />
         <Route path="/announcements" element={<Announcements />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/report" element={<Report />} />
-        <Route path="/edit-profile" element={<EditProfile />} />
+        <Route element={<ProtectedRoute />}>
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/report" element={<Report />} />
+          <Route path="/edit-profile" element={<EditProfile />} />
+        </Route>
       </Route>
 
       <Route path="/admin/not-authorized" element={<NotAuthorized />} />
