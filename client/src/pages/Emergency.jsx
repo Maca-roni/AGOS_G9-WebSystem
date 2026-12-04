@@ -7,25 +7,90 @@ import dostLogo from "../assets/agency-logos/dost.png";
 import { useEffect, useState } from "react";
 import { ChevronDown, MapPin, Phone } from "lucide-react";
 import { getLocalResponse } from "../services/emergencyService.js";
+import { defaultLocalResponse } from "../data/emergencyData.js";
 import {
-    barangays,
-    defaultLocalResponse,
-} from "../data/emergencyData.js";
+    getBarangaysByCity,
+    getCitiesByProvince,
+    getProvinces,
+} from "../services/locationService.js";
 import {
     listActiveHotlines,
+    isHotlinesStale,
     subscribeToPublicResourceChanges,
 } from "../services/resourceDirectoryService";
 import { safeUrl } from "../lib/safeUrl";
 
 const hasNumber = (item) =>
-    Boolean(item) && typeof item.number === "string" && item.number.trim().length > 0;
+    Boolean(item) &&
+    typeof item.number === "string" &&
+    item.number.trim().length > 0;
 
 function Emergency() {
-    const [barangay, setBarangay] = useState("Alangilan");
+    const [barangay, setBarangay] = useState("");
+    const [barangays, setBarangays] = useState([]);
+    const [barangaysLoading, setBarangaysLoading] = useState(true);
+    const [barangaysError, setBarangaysError] = useState("");
     const [localResponse, setLocalResponse] = useState(defaultLocalResponse);
     const [loading, setLoading] = useState(false);
     const [cityWideHotlines, setCityWideHotlines] = useState([]);
+    const [hotlinesStale, setHotlinesStale] = useState(false);
     const [hotlinesError, setHotlinesError] = useState("");
+
+    useEffect(() => {
+        let isMounted = true;
+
+        async function loadBarangays() {
+            try {
+                const provinces = await getProvinces();
+                const province = provinces?.find(
+                    (item) => item.name.toLowerCase() === "batangas",
+                );
+                if (!province) {
+                    throw new Error("Batangas province was not found.");
+                }
+
+                const cities = await getCitiesByProvince(province.psgc_code);
+                const city = cities.find(
+                    (item) => item.name.toLowerCase() === "batangas city",
+                );
+                if (!city) {
+                    throw new Error("Batangas City was not found.");
+                }
+
+                const records = await getBarangaysByCity(city.psgc_code);
+                const names = (Array.isArray(records) ? records : [])
+                    .map((item) => item.name)
+                    .filter((name) => typeof name === "string" && name.trim());
+                if (names.length === 0) {
+                    throw new Error("No barangays were found for Batangas City.");
+                }
+
+                if (isMounted) {
+                    setBarangays(names);
+                    setBarangay(
+                        names.includes("Alangilan") ? "Alangilan" : names[0],
+                    );
+                    setBarangaysError("");
+                }
+            } catch (error) {
+                console.error("Unable to load Batangas City barangays.", error);
+                if (isMounted) {
+                    setBarangays([]);
+                    setBarangay("");
+                    setBarangaysError("Unable to load barangays.");
+                }
+            } finally {
+                if (isMounted) {
+                    setBarangaysLoading(false);
+                }
+            }
+        }
+
+        loadBarangays();
+        return () => {
+            isMounted = false;
+        };
+    }, []);
 
     useEffect(() => {
         let isMounted = true;
@@ -35,11 +100,13 @@ function Emergency() {
                 const hotlines = await listActiveHotlines();
                 if (!isMounted) return;
                 setCityWideHotlines(hotlines);
+                setHotlinesStale(isHotlinesStale());
                 setHotlinesError("");
             } catch (error) {
                 console.error("Unable to load public hotline directory.", error);
                 if (isMounted) {
                     setCityWideHotlines([]);
+                    setHotlinesStale(isHotlinesStale());
                     setHotlinesError("City-wide hotline data is unavailable. Call 911 for immediate emergencies.");
                 }
             }
@@ -57,12 +124,21 @@ function Emergency() {
 
     useEffect(() => {
         let isMounted = true;
+        if (!barangay) {
+            setLocalResponse(defaultLocalResponse);
+            setLoading(false);
+            return () => {
+                isMounted = false;
+            };
+        }
         setLoading(true);
         getLocalResponse({ barangay })
             .then((data) => {
                 if (!isMounted) return;
                 const hotlines = Array.isArray(data?.hotlines)
-                    ? data.hotlines.filter(hasNumber)
+                    ? data.hotlines.filter(
+                          (item) => hasNumber(item) && item.verified !== false,
+                      )
                     : [];
                 setLocalResponse({
                     ...defaultLocalResponse,
@@ -248,9 +324,14 @@ const natHotlines = [
                             id="barangay"
                             value={barangay}
                             onChange={(e) => setBarangay(e.target.value)}
+                            disabled={barangaysLoading || barangays.length === 0}
                             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                         >
-                            <option value="">Select Barangay</option>
+                            <option value="">
+                                {barangaysLoading
+                                    ? "Loading barangays..."
+                                    : "Select Barangay"}
+                            </option>
                             {barangays.map((name) => (
                                 <option key={name} value={name}>
                                     {name}
@@ -259,17 +340,28 @@ const natHotlines = [
                         </select>
                     </div>
 
+                    {barangaysLoading && (
+                        <p role="status" className="text-sm text-text/60">
+                            Loading barangays...
+                        </p>
+                    )}
+
+                    {barangaysError && (
+                        <p role="alert" className="text-xs text-red-700">
+                            {barangaysError}
+                        </p>
+                    )}
+
                     {loading && (
                         <p role="status" className="text-sm text-text/60">
                             Loading emergency contacts...
                         </p>
                     )}
 
-                    {!loading && barangayHotlines.length === 0 && (
+                    {!loading && barangay && barangayHotlines.length === 0 && (
                         <p className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-3 text-sm font-semibold text-text/70">
-                            {barangay
-                                ? `No barangay number listed for ${barangay}. Call 911 for immediate emergencies.`
-                                : "Select your barangay to see its hotline. City-wide numbers are shown below."}
+                            No verified hotline for this barangay yet. Call the
+                            City DRRMO or 911.
                         </p>
                     )}
 
@@ -307,6 +399,11 @@ const natHotlines = [
                             </li>
                         ))}
                     </ul>
+                    {hotlinesStale && (
+                        <p className="mt-2 text-xs text-text/70">
+                            Showing saved numbers. You may be offline, so these may be outdated.
+                        </p>
+                    )}
                 </section>
 
                 {/* National hotlines */}

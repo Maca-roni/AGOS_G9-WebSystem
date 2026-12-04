@@ -19,8 +19,6 @@ const tabs = [
     },
 ];
 
-// Change this one line to line the tabs up with your pages' content edge.
-// For example "px-4 md:px-32" if FloodMap and Transportation use md:px-32.
 const containerClass = "mx-auto w-full max-w-[1600px] px-4";
 
 function Maps() {
@@ -34,7 +32,9 @@ function Maps() {
     const activeCaption = tabs.find((tab) => tab.id === activeTab)?.caption;
 
     const handleTabChange = (tab) => {
-        setSearchParams({ tab }, { replace: false });
+        const next = new URLSearchParams(searchParams);
+        next.set("tab", tab);
+        setSearchParams(next);
     };
 
     // Arrow keys, Home and End move between tabs

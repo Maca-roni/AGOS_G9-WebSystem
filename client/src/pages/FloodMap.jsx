@@ -30,7 +30,6 @@ function FloodMap() {
     const [weatherLoading, setWeatherLoading] = useState(true);
     const [weatherError, setWeatherError] = useState("");
     const [satelliteDate, setSatelliteDate] = useState("");
-    const [, setNoahVisible] = useState(false);
     const [floodReports, setFloodReports] = useState([]);
     const [reportsLoaded, setReportsLoaded] = useState(false);
     const [reportsLastUpdated, setReportsLastUpdated] = useState(null);
@@ -157,7 +156,6 @@ function FloodMap() {
                             facilityData={evacuationCenters}
                             floodReports={floodReports}
                             onSatelliteDateChange={setSatelliteDate}
-                            onNoahVisibilityChange={setNoahVisible}
                         />
                     </div>
                 </div>

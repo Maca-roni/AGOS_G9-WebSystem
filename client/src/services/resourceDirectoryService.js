@@ -1,5 +1,12 @@
 import { supabase } from "../lib/supabaseClient";
 
+const HOTLINES_CACHE_KEY = "agos:hotlines";
+let hotlinesStale = false;
+
+export function isHotlinesStale() {
+    return hotlinesStale;
+}
+
 export function mapActiveHotlineRow(item) {
     return {
         id: item.id,
@@ -29,15 +36,41 @@ export function mapEvacuationCenterRow(item) {
 }
 
 export async function listActiveHotlines() {
-    const { data, error } = await supabase
-        .from("hotlines")
-        .select("id, name, number, category, active")
-        .eq("active", true)
-        .order("name");
+    try {
+        const { data, error } = await supabase
+            .from("hotlines")
+            .select("id, name, number, category, active")
+            .eq("active", true)
+            .order("name");
 
-    if (error) throw error;
+        if (error) throw error;
 
-    return (data || []).map(mapActiveHotlineRow);
+        const hotlines = (data || []).map(mapActiveHotlineRow);
+        hotlinesStale = false;
+        try {
+            localStorage.setItem(
+                HOTLINES_CACHE_KEY,
+                JSON.stringify({ savedAt: Date.now(), data: hotlines }),
+            );
+        } catch (storageError) {
+            console.warn("Unable to save the hotline directory locally.", storageError);
+        }
+        return hotlines;
+    } catch (error) {
+        try {
+            const saved = localStorage.getItem(HOTLINES_CACHE_KEY);
+            const cached = saved ? JSON.parse(saved) : null;
+            if (cached && Array.isArray(cached.data)) {
+                hotlinesStale = true;
+                return cached.data;
+            }
+        } catch (cacheError) {
+            console.warn("Unable to read the saved hotline directory.", cacheError);
+        }
+
+        hotlinesStale = false;
+        throw error;
+    }
 }
 
 export async function listOpenEvacuationCenters() {

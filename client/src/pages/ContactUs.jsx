@@ -68,26 +68,23 @@ function ContactUs() {
         setShowConfirm(true);
     };
 
-const handleConfirmSend = async () => {
-    console.log("YES, SEND CLICKED");
+    const handleConfirmSend = async () => {
+        setShowConfirm(false);
+        setIsLoading(true);
 
-    setShowConfirm(false);
-    setIsLoading(true);
+        try {
+            const { error } = await supabase
+                .from("contact_messages")
+                .insert({
+                    name: form.name.trim(),
+                    email: form.email.trim(),
+                    phone_number: form.number.trim(),
+                    location: form.location.trim(),
+                    message: form.message.trim(),
+                });
 
-    try {
-        const { error } = await supabase
-            .from("contact_messages")
-            .insert({
-                name: form.name.trim(),
-                email: form.email.trim(),
-                phone_number: form.number.trim(),
-                location: form.location.trim(),
-                message: form.message.trim(),
-            });
+            if (error) throw error;
 
-        if (error) throw error;
-
-        // Keep the rest of your existing success logic here.
             setToast({
                 type: "success",
                 message:

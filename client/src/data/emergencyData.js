@@ -13,12 +13,6 @@ export const cityWideHotlines = [
     },
 ];
 
-export const barangays = [
-    "Alangilan",
-    "Balagtas",
-    // Batangas City has 105 barangays (e.g., Bolbok, Calicanto, Cuta, Gulod, Kumintang Ibaba, Kumintang Ilaya, Libjo, Pallocan, Sta. Clara, Sta. Rita, Wawa, etc.)
-];
-
 export const defaultLocalResponse = {
     organization: "Barangay Hall",
     location: "Batangas City",
@@ -48,5 +42,3 @@ export const barangayHotlines = {
         ],
     },
 };
-
-export const mockLocalResponse = barangayHotlines.Alangilan;

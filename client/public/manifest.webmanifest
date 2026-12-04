@@ -8,10 +8,22 @@
     "theme_color": "#155e63",
     "icons": [
         {
-            "src": "/agos-push-icon.png",
-            "sizes": "2000x2000",
+            "src": "/icon-192.png",
+            "sizes": "192x192",
             "type": "image/png",
-            "purpose": "any maskable"
+            "purpose": "any"
+        },
+        {
+            "src": "/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
         }
     ]
 }

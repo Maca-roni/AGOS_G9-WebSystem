@@ -19,35 +19,42 @@ function MainLayout(){
     }, [isChatbotOpen]);
 
     useEffect(() => {
+        let animationFrameId = null;
+
         const updateLauncherPosition = () => {
-            const launcher = chatbotLauncher.current;
-            if (!launcher) return;
+            if (animationFrameId !== null) return;
 
-            const viewportHeight = window.innerHeight;
-            const launcherRect = launcher.getBoundingClientRect();
-            let bottom = 16;
-            let visible = true;
+            animationFrameId = window.requestAnimationFrame(() => {
+                animationFrameId = null;
+                const launcher = chatbotLauncher.current;
+                if (!launcher) return;
 
-            document.querySelectorAll("footer, .leaflet-control-attribution").forEach((obstacle) => {
-                const obstacleRect = obstacle.getBoundingClientRect();
-                const launcherTop = viewportHeight - bottom - launcherRect.height;
-                const launcherBottom = viewportHeight - bottom;
-                const overlapsHorizontally = launcherRect.right > obstacleRect.left
-                    && launcherRect.left < obstacleRect.right;
-                const overlapsVertically = launcherBottom > obstacleRect.top
-                    && launcherTop < obstacleRect.bottom;
+                const viewportHeight = window.innerHeight;
+                const launcherRect = launcher.getBoundingClientRect();
+                let bottom = 16;
+                let visible = true;
 
-                if (!overlapsHorizontally || !overlapsVertically) return;
+                document.querySelectorAll(".leaflet-control-attribution").forEach((obstacle) => {
+                    const obstacleRect = obstacle.getBoundingClientRect();
+                    const launcherTop = viewportHeight - bottom - launcherRect.height;
+                    const launcherBottom = viewportHeight - bottom;
+                    const overlapsHorizontally = launcherRect.right > obstacleRect.left
+                        && launcherRect.left < obstacleRect.right;
+                    const overlapsVertically = launcherBottom > obstacleRect.top
+                        && launcherTop < obstacleRect.bottom;
 
-                bottom = Math.max(bottom, viewportHeight - obstacleRect.top + 8);
-                if (viewportHeight - bottom - launcherRect.height < 0) visible = false;
+                    if (!overlapsHorizontally || !overlapsVertically) return;
+
+                    bottom = Math.max(bottom, viewportHeight - obstacleRect.top + 8);
+                    if (viewportHeight - bottom - launcherRect.height < 0) visible = false;
+                });
+
+                setLauncherPosition((current) => (
+                    current.bottom === bottom && current.visible === visible
+                        ? current
+                        : { bottom, visible }
+                ));
             });
-
-            setLauncherPosition((current) => (
-                current.bottom === bottom && current.visible === visible
-                    ? current
-                    : { bottom, visible }
-            ));
         };
 
         updateLauncherPosition();
@@ -60,6 +67,9 @@ function MainLayout(){
             window.removeEventListener("scroll", updateLauncherPosition, true);
             window.removeEventListener("resize", updateLauncherPosition);
             mutationObserver.disconnect();
+            if (animationFrameId !== null) {
+                window.cancelAnimationFrame(animationFrameId);
+            }
         };
     }, []);
 

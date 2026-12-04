@@ -338,6 +338,7 @@ function FloodMapLeaflet({
             keyboard: true,
             attributionControl: true,
         });
+        if (preview) map.attributionControl.setPosition("bottomleft");
         mapInstance.current = map;
         let resizeFrame = null;
         const invalidateMapSize = () => {

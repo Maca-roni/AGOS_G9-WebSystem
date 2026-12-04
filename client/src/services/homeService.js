@@ -1,4 +1,4 @@
-import { mockHomeData } from "../data/homeData";
+import { defaultHomeData } from "../data/homeData";
 import { listActiveHotlines } from "./resourceDirectoryService";
 import {
     listPublicCommunications,
@@ -70,11 +70,11 @@ const getHomeDashboard = async () => {
             : null;
 
     return {
-        ...mockHomeData,
+        ...defaultHomeData,
         weather:
             weatherResult.status === "fulfilled"
                 ? weatherResult.value
-                : mockHomeData.weather,
+                : defaultHomeData.weather,
         hotlines:
             hotlinesResult.status === "fulfilled"
                 ? hotlinesResult.value
@@ -92,7 +92,7 @@ const getHomeDashboard = async () => {
                       updatedAt: floodWeatherResult.value.lastUpdated.toLocaleString(),
                       source: "Open-Meteo rainfall estimate",
                   }
-                : mockHomeData.floodStatus,
+                : defaultHomeData.floodStatus,
         activeAlert: alert
             ? {
                   title: alert.title,
@@ -109,7 +109,10 @@ const getHomeDashboard = async () => {
                       : "Just now",
                   source: alert.source,
               }
-            : mockHomeData.activeAlert,
+            : {
+                  ...defaultHomeData.activeAlert,
+                  title: "No active alerts",
+              },
     };
 };
 

@@ -8,6 +8,9 @@ export function warmUpServer() {
 }
 
 export async function askChat(message, history = []) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20_000);
+
     try {
         if (API_URL === "REPLACE_WITH_RENDER_URL") {
             throw new Error("Set API_URL in client/src/config/api.js to the deployed Render URL.");
@@ -15,6 +18,7 @@ export async function askChat(message, history = []) {
         const response = await fetch(`${API_URL}/api/chat`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
             body: JSON.stringify({
                 message,
                 history,
@@ -32,9 +36,11 @@ export async function askChat(message, history = []) {
 
         return data;
     } catch (error) {
-        if (error instanceof TypeError) {
+        if (error?.name === "AbortError" || error instanceof TypeError) {
             return { reply: OFFLINE_REPLY, provider: "local-safety-guide" };
         }
         throw error;
+    } finally {
+        clearTimeout(timeoutId);
     }
 }

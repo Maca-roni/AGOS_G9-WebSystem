@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import {Link} from "react-router-dom";
 import ServiceCard from "../components/ServiceCard";
 import FloodMapLeaflet from "../components/FloodMapLeaflet";
-import { Map, PhoneIncoming, ContactRound, MoveRight, NotepadText } from "lucide-react";
+import {
+    ContactRound,
+    LocateFixed,
+    Map,
+    MoveRight,
+    NotepadText,
+    PhoneIncoming,
+} from "lucide-react";
 import ContactUs from "./ContactUs";
 import MapImg from "../assets/visuals/map.png";
 import { defaultHomeData } from "../data/homeData";
@@ -223,13 +230,14 @@ function Home() {
                         floodReports={floodReports}
                         previewLocation={previewLocation}
                     />
-                    <div className="absolute left-3 top-[10rem] z-[650] flex flex-wrap items-center gap-2">
+                    <div className="absolute bottom-[5.25rem] left-3 z-[650] flex flex-col items-start gap-2 sm:bottom-9">
                         <button
                             type="button"
                             onClick={requestPreviewLocation}
                             disabled={previewLocationStatus === "loading"}
-                            className="min-h-9 rounded-lg bg-white/95 px-3 text-xs font-semibold text-text shadow-card hover:bg-white disabled:cursor-wait disabled:opacity-70"
+                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-white/95 px-3 text-xs font-semibold text-text shadow-card hover:bg-white disabled:cursor-wait disabled:opacity-70"
                         >
+                            <LocateFixed size={14} aria-hidden="true" />
                             {previewLocationStatus === "loading"
                                 ? "Locating..."
                                 : previewLocation
@@ -241,6 +249,19 @@ function Home() {
                                 Location unavailable
                             </span>
                         )}
+                        <div
+                            aria-label="Map legend"
+                            className="pointer-events-none hidden min-h-9 items-center gap-3 rounded-lg bg-white/95 px-3 text-xs font-semibold text-text shadow-card sm:flex"
+                        >
+                            <span className="flex items-center gap-1.5">
+                                <i className="h-2.5 w-2.5 rounded-full bg-[#dc2626]" />
+                                Flood reports
+                            </span>
+                            <span className="flex items-center gap-1.5">
+                                <i className="h-2.5 w-2.5 rounded-full bg-[#2e9eac]" />
+                                Evacuation centers
+                            </span>
+                        </div>
                     </div>
                     <div className="pointer-events-none absolute right-3 top-3 z-[600] rounded-lg bg-white/95 px-3 py-2 text-xs shadow-card backdrop-blur">
                         <p className="font-bold text-secondary">Flood map preview</p>
@@ -250,20 +271,9 @@ function Home() {
                                 : "No active official reports"}
                         </p>
                     </div>
-                    <div className="pointer-events-none absolute bottom-20 left-3 z-[600] hidden items-center gap-3 rounded-lg bg-white/95 px-3 py-2 text-[0.65rem] font-semibold text-text shadow-card backdrop-blur sm:flex">
-                        <span className="flex items-center gap-1.5">
-                            <i className="h-2.5 w-2.5 rounded-full bg-[#dc2626]" />
-                            Flood reports
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                            <i className="h-2.5 w-2.5 rounded-full bg-[#2e9eac]" />
-                            Evacuation centers
-                        </span>
-                    </div>
-                    
                     <Link
                         to="/maps?tab=flood"
-                        className="absolute bottom-4 right-4 z-[600] inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-secondary px-5 text-sm font-bold text-white shadow-card transition-colors hover:bg-secondary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2 sm:w-auto"
+                        className="absolute inset-x-4 bottom-8 sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-auto z-[600] inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-secondary px-5 text-sm font-bold text-white shadow-card transition-colors hover:bg-secondary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-secondary focus-visible:ring-offset-2"
                     >
                         Open full flood map
                         <MoveRight size={18} aria-hidden="true" />

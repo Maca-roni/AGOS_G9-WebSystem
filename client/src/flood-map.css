@@ -17,17 +17,12 @@
     font-size: .6rem;
 }
 .flood-map-preview .leaflet-control-attribution {
-    max-width: calc(100% - 12rem);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    max-width: calc(100% - 1.5rem);
+    white-space: normal;
 }
 @media (max-width: 639px) {
     .flood-map-preview .leaflet-control-zoom {
         margin-top: 4.75rem !important;
-    }
-    .flood-map-preview .leaflet-control-attribution {
-        display: none;
     }
 }
 .leaflet-top.leaflet-left {

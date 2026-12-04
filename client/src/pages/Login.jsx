@@ -1,9 +1,10 @@
 import logo from "../assets/agos_logo.png";
 import { ArrowLeft, Eye, EyeOff, LoaderCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import googleLogo from "../assets/google-logo.png";
 import {Link, useNavigate} from "react-router-dom";
 import {signIn, signInWithGoogle} from "../services/authService";
+import { useAuth } from "../contexts/AuthContext";
 
 const fieldClass =
     "w-full min-h-11 rounded-lg border border-gray-300 bg-background px-3 py-2 text-sm text-text placeholder:text-text/40 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/40";
@@ -14,6 +15,7 @@ const toggleClass =
 function Login(){
 
     const navigate = useNavigate();
+    const { user, loading } = useAuth();
 
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -21,6 +23,12 @@ function Login(){
     const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+
+    useEffect(() => {
+        if (!loading && user && !isLoading && !isGoogleLoading) {
+            navigate("/", { replace: true });
+        }
+    }, [isGoogleLoading, isLoading, loading, navigate, user]);
 
     const handleLogin = async (e) => {
         e.preventDefault();
