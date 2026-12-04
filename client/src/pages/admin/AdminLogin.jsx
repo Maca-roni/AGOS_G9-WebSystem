@@ -3,7 +3,6 @@ import { ArrowLeft, Eye, EyeOff, LoaderCircle, ShieldCheck } from "lucide-react"
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { signIn, signOut } from "../../services/authService";
-import { getAuthErrorMessage } from "../../services/authError";
 import { supabase } from "../../lib/supabaseClient";
 import { useAuth } from "../../contexts/AuthContext";
 import { isAdmin } from "../../lib/adminRules";
@@ -103,7 +102,7 @@ function AdminLogin() {
             if (!isAdmin) {
                 await signOut();
 
-                setError("This account doesn't have admin access.");
+                setError("Unable to sign in. Check your email and password, then try again.");
                 return;
             }
 
@@ -112,12 +111,7 @@ function AdminLogin() {
         } catch (error) {
             console.error("Admin login error:", error);
 
-            setError(
-                getAuthErrorMessage(
-                    error,
-                    "An error occurred during login. Please try again."
-                )
-            );
+            setError("Unable to sign in. Check your email and password, then try again.");
         } finally {
             setIsLoading(false);
         }

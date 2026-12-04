@@ -3,7 +3,6 @@ import forgotPasswordImage from "../assets/visuals/forgot-password.png";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabaseClient";
-import { getAuthErrorMessage } from "../services/authError";
 
 const fieldClass =
     "w-full min-h-11 rounded-lg border border-gray-300 bg-background px-3 py-2 text-sm text-text placeholder:text-text/40 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/40";
@@ -118,13 +117,11 @@ function ForgotPassword() {
             ) {
                 applyCooldown(getRetrySeconds(error));
                 setError("Please wait before requesting another reset link.");
+            } else if (/user.*not found|email.*not found|no user found/i.test(error?.message ?? "")) {
+                setSuccess(true);
+                applyCooldown(COOLDOWN_SECONDS);
             } else {
-                setError(
-                    getAuthErrorMessage(
-                        error,
-                        "An error occurred while sending the reset link. Please try again."
-                    )
-                );
+                setError("Unable to send the reset link. Please try again.");
             }
         } finally {
             setIsLoading(false);

@@ -4,7 +4,6 @@ import { useState } from "react";
 import googleLogo from "../assets/google-logo.png";
 import {Link, useNavigate} from "react-router-dom";
 import {signIn, signInWithGoogle} from "../services/authService";
-import { getAuthErrorMessage } from "../services/authError";
 
 const fieldClass =
     "w-full min-h-11 rounded-lg border border-gray-300 bg-background px-3 py-2 text-sm text-text placeholder:text-text/40 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/40";
@@ -49,9 +48,7 @@ function Login(){
         } catch (error) {
             console.error("Login error:", error);
 
-            setError(
-                getAuthErrorMessage(error, "An error occurred during login. Please try again.")
-            );
+            setError("Unable to sign in. Check your email and password, then try again.");
         } finally {
             setIsLoading(false);
         }
@@ -66,9 +63,7 @@ function Login(){
 
         } catch (error) {
             console.error("Google login error:", error);
-            setError(
-                getAuthErrorMessage(error, "An error occurred during Google login. Please try again.")
-            );
+            setError("Unable to sign in. Please try again.");
             setIsGoogleLoading(false);
         }
     };
