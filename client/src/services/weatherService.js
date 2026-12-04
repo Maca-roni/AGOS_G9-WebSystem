@@ -1,6 +1,96 @@
 const WEATHER_ENDPOINT =
     "https://api.open-meteo.com/v1/forecast?latitude=13.7565&longitude=121.0583&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&hourly=precipitation_probability&forecast_hours=1&timezone=Asia%2FManila";
 
+const inFlightRequests = new Map();
+const CACHE_MAX_AGE = 10 * 60 * 1000;
+const CACHE_MAX_STALE_AGE = 6 * 60 * 60 * 1000;
+const COOLDOWN_DURATION = 15 * 60 * 1000;
+const COOLDOWN_KEY = "agos:om:cooldown";
+
+const readSessionValue = (key) => {
+    try {
+        const value = sessionStorage.getItem(key);
+        return value ? JSON.parse(value) : null;
+    } catch {
+        return null;
+    }
+};
+
+const writeSessionValue = (key, value) => {
+    try {
+        sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+        return;
+    }
+};
+
+const cachedJson = (key, url) => {
+    const inFlightRequest = inFlightRequests.get(key);
+    if (inFlightRequest) return inFlightRequest;
+
+    const cacheEntry = readSessionValue(`agos:om:${key}`);
+    const savedAt = cacheEntry?.savedAt;
+    const hasCachedData =
+        Number.isFinite(savedAt) && cacheEntry.data !== undefined;
+    const cacheAge = hasCachedData ? Date.now() - savedAt : Infinity;
+    const cachedResponse = () => ({
+        data: cacheEntry.data,
+        savedAt,
+        fromCache: true,
+    });
+    const canUseStaleCache = () => {
+        const age = Date.now() - savedAt;
+        return hasCachedData && age >= 0 && age <= CACHE_MAX_STALE_AGE;
+    };
+
+    const cooldownUntil = readSessionValue(COOLDOWN_KEY);
+    if (Number.isFinite(cooldownUntil) && cooldownUntil > Date.now()) {
+        if (canUseStaleCache()) return Promise.resolve(cachedResponse());
+        return Promise.reject(new Error("Open-Meteo is rate limited"));
+    }
+
+    if (cacheAge >= 0 && cacheAge < CACHE_MAX_AGE) {
+        return Promise.resolve(cachedResponse());
+    }
+
+    const request = (async () => {
+        let response;
+        try {
+            response = await fetch(url);
+        } catch {
+            writeSessionValue(COOLDOWN_KEY, Date.now() + COOLDOWN_DURATION);
+            if (canUseStaleCache()) return cachedResponse();
+            throw new Error("Open-Meteo is rate limited");
+        }
+
+        if (response.status === 429) {
+            writeSessionValue(COOLDOWN_KEY, Date.now() + COOLDOWN_DURATION);
+            if (canUseStaleCache()) return cachedResponse();
+            throw new Error("Open-Meteo is rate limited");
+        }
+
+        if (!response.ok) {
+            throw new Error(
+                `Open-Meteo request failed with status ${response.status}.`,
+            );
+        }
+
+        const data = await response.json();
+        const fetchedAt = Date.now();
+        writeSessionValue(`agos:om:${key}`, { savedAt: fetchedAt, data });
+        return { data, savedAt: fetchedAt, fromCache: false };
+    })();
+
+    let trackedRequest;
+    trackedRequest = request.finally(() => {
+        if (inFlightRequests.get(key) === trackedRequest) {
+            inFlightRequests.delete(key);
+        }
+    });
+    inFlightRequests.set(key, trackedRequest);
+    return trackedRequest;
+};
+
 const weatherConditions = {
     0: "Clear",
     1: "Mainly clear",
@@ -33,14 +123,7 @@ const weatherConditions = {
 };
 
 const getHomeWeather = async () => {
-    const response = await fetch(WEATHER_ENDPOINT);
-    if (!response.ok) {
-        throw new Error(
-            `Open-Meteo request failed with status ${response.status}.`,
-        );
-    }
-
-    const payload = await response.json();
+    const { data: payload } = await cachedJson("home", WEATHER_ENDPOINT);
     const current = payload.current;
     const rainChance = payload.hourly?.precipitation_probability?.[0];
 
@@ -87,10 +170,10 @@ const WEATHER_ENDPOINT_FOR_MAP =
     "https://api.open-meteo.com/v1/forecast?latitude=13.7565&longitude=121.0583&hourly=precipitation&past_hours=24&forecast_hours=6&timezone=Asia%2FManila";
 
 export async function getWeather() {
-    const response = await fetch(WEATHER_ENDPOINT_FOR_MAP);
-    if (!response.ok) throw new Error(`Open-Meteo request failed with status ${response.status}.`);
-
-    const payload = await response.json();
+    const { data: payload, savedAt, fromCache } = await cachedJson(
+        "map",
+        WEATHER_ENDPOINT_FOR_MAP,
+    );
     const precipitation = payload.hourly?.precipitation;
     if (!Array.isArray(precipitation) || precipitation.length === 0) {
         throw new Error("Open-Meteo returned no hourly precipitation data.");
@@ -108,7 +191,7 @@ export async function getWeather() {
         lng: 121.0583,
         total24h: pastRainfall.reduce((total, value) => total + value, 0),
         peakRainfall: Math.max(...rainfall),
-        lastUpdated: new Date(),
+        lastUpdated: fromCache ? new Date(savedAt) : new Date(),
     };
 }
 
