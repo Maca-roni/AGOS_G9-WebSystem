@@ -127,7 +127,7 @@ function AdminCommunications() {
         });
         let auditWarning = "";
         try {
-            await recordAudit("push_notification_send", "push_notification", entityId || itemType, {
+            await recordAudit("push_notification_send", "push_notification", entityId || null, {
                 itemType,
                 sent: result.sent,
                 failed: result.failed,
@@ -180,7 +180,7 @@ function AdminCommunications() {
                 await recordAudit(
                     audience === "test" ? "push_notification_test" : "push_notification_send",
                     "push_notification",
-                    "custom",
+                    null,
                     { itemType: "custom", audience, title, sent: result.sent, failed: result.failed, removed: result.removed },
                 );
             } catch (auditError) {
