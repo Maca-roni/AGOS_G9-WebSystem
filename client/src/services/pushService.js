@@ -18,6 +18,11 @@ export async function sendPushNotification(payload) {
         body: JSON.stringify(payload),
     });
     const result = await response.json().catch(() => ({}));
+    if (response.status === 404 || response.status === 405) {
+        throw new Error(
+            "The server doesn't have the push endpoint (/api/push/send). The deployed server is likely out of date; redeploy the server/ folder.",
+        );
+    }
     if (!response.ok) throw new Error(result.error || "Unable to send the push notification.");
     return result;
 }

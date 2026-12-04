@@ -181,28 +181,44 @@ async function requireAdmin(request) {
     const cachedUser = adminAuthCache.get(tokenHash);
     if (cachedUser) return cachedUser;
 
-    const userResponse = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
-        headers: {
-            apikey: config.supabaseKey,
-            Authorization: `Bearer ${token}`,
-        },
-    });
+    let userResponse;
+    try {
+        userResponse = await fetch(`${config.supabaseUrl}/auth/v1/user`, {
+            headers: {
+                apikey: config.supabaseKey,
+                Authorization: `Bearer ${token}`,
+            },
+        });
+    } catch (cause) {
+        console.error("Supabase auth request failed. Check SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.", cause);
+        const error = new Error("Unable to reach Supabase to verify the session (check SUPABASE_URL and keys on the server).");
+        error.status = 502;
+        throw error;
+    }
     if (!userResponse.ok) {
         const error = new Error("The access token is invalid or expired.");
         error.status = 401;
         throw error;
     }
     const user = await userResponse.json();
-    const profileResponse = await fetch(
-        `${config.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role&limit=1`,
-        {
-            headers: createSupabaseHeaders({
-                serviceRoleKey: config.supabaseServiceRoleKey,
-                apiKey: config.supabaseKey,
-                userToken: token,
-            }),
-        },
-    );
+    let profileResponse;
+    try {
+        profileResponse = await fetch(
+            `${config.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role&limit=1`,
+            {
+                headers: createSupabaseHeaders({
+                    serviceRoleKey: config.supabaseServiceRoleKey,
+                    apiKey: config.supabaseKey,
+                    userToken: token,
+                }),
+            },
+        );
+    } catch (cause) {
+        console.error("Supabase profile request failed. Check SUPABASE_SERVICE_ROLE_KEY for stray quotes or line breaks.", cause);
+        const error = new Error("Unable to verify administrator access (check the Supabase keys on the server).");
+        error.status = 502;
+        throw error;
+    }
     if (!profileResponse.ok) {
         const error = new Error("Unable to verify administrator access.");
         error.status = 403;

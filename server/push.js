@@ -9,6 +9,7 @@ const PUSH_ENDPOINT_HOSTS = new Set([
     "push.services.mozilla.com",
     "web.push.apple.com",
 ]);
+const PUSH_ENDPOINT_HOST_SUFFIXES = [".notify.windows.com"];
 const PAGE_SIZE = 1000;
 const DELIVERY_BATCH_SIZE = 10;
 
@@ -155,7 +156,8 @@ function validPushSubscription(subscription) {
             && !endpoint.username
             && !endpoint.password
             && !endpoint.port
-            && PUSH_ENDPOINT_HOSTS.has(endpoint.hostname);
+            && (PUSH_ENDPOINT_HOSTS.has(endpoint.hostname)
+                || PUSH_ENDPOINT_HOST_SUFFIXES.some((suffix) => endpoint.hostname.endsWith(suffix)));
     } catch {
         return false;
     }
@@ -168,11 +170,20 @@ export function createPushSender({ config, webPush, fetchImpl = fetch }) {
             const params = new URLSearchParams(filters);
             params.set("limit", String(PAGE_SIZE));
             params.set("offset", String(offset));
-            const response = await fetchImpl(
-                `${config.supabaseUrl}/rest/v1/${table}?${params.toString()}`,
-                { headers: supabaseHeaders() },
-            );
-            if (!response.ok) throw httpError("Unable to read push notification data.", 502);
+            let response;
+            try {
+                response = await fetchImpl(
+                    `${config.supabaseUrl}/rest/v1/${table}?${params.toString()}`,
+                    { headers: supabaseHeaders() },
+                );
+            } catch (cause) {
+                console.error(`Supabase request for ${table} failed.`, cause);
+                throw httpError("Unable to reach Supabase to read push subscriptions.", 502);
+            }
+            if (!response.ok) {
+                console.error(`Supabase returned ${response.status} for ${table}.`);
+                throw httpError(`Unable to read push notification data (Supabase ${response.status}). Check the service role key and that the push_subscriptions table exists.`, 502);
+            }
             const page = await response.json();
             if (!Array.isArray(page)) throw httpError("Supabase returned invalid push data.", 502);
             rows.push(...page);
