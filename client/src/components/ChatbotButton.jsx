@@ -1,41 +1,22 @@
+import { forwardRef } from "react";
 import chatbotIcon from "../assets/chatbot-icon.png";
 
-function ChatbotButton({ onClick, isOpen }) {
+const ChatbotButton = forwardRef(function ChatbotButton({ onClick, isOpen }, ref) {
+    if (isOpen) return null;
+
     return (
         <button
+            ref={ref}
             type="button"
             onClick={onClick}
-            aria-label={isOpen ? "Close AGOS Assistant" : "Open AGOS Assistant"}
-            className="
-                fixed
-                bottom-6
-                right-3
-                md:right-6
-                z-[1101]
-                flex
-                items-center
-                gap-1
-                rounded-2xl
-                rounded-br-xs
-                bg-white
-                px-2
-                py-1
-                text-text
-                shadow-elevated
-                chatbot-toggle
-            "
+            aria-label="Open AGOS Assistant"
+            title="Need help?"
+            className="chatbot-toggle"
         >
-            <img
-                src={chatbotIcon}
-                alt=""
-                className="h-13 w-13 shrink-0 object-contain"
-            />
-
-            <span className="hidden text-xs font-medium sm:text-sm md:block">
-                {isOpen ? "Close" : "Need help?"}
-            </span>
+            <img src={chatbotIcon} alt="" className="chatbot-toggle-avatar" />
+            <span className="chatbot-toggle-label">Need help?</span>
         </button>
     );
-}
+});
 
 export default ChatbotButton;

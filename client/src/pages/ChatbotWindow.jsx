@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, SendHorizontal, MoveRight, Paperclip, UserRound } from "lucide-react";
+import { CircleAlert, SendHorizontal, MoveRight, Paperclip, UserRound, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import chatbotIcon from "../assets/chatbot-icon.png";
 import ChatMarkdown from "../components/ChatMarkdown";
@@ -28,8 +28,9 @@ function formatTime(timestamp) {
     }).format(timestamp instanceof Date ? timestamp : new Date(timestamp));
 }
 
-function ChatbotWindow({ isOpen }) {
+function ChatbotWindow({ isOpen, onClose }) {
     const messagesRef = useRef(null);
+    const inputRef = useRef(null);
     const shouldScrollRef = useRef(false);
     const isNearBottomRef = useRef(true);
     const [messages, setMessages] = useState([INITIAL_MESSAGE]);
@@ -80,6 +81,17 @@ function ChatbotWindow({ isOpen }) {
     }, [isOpen]);
 
     useEffect(() => {
+        if (!isOpen) return undefined;
+
+        const handleKeyDown = (event) => {
+            if (event.key === "Escape") onClose();
+        };
+        document.addEventListener("keydown", handleKeyDown);
+        inputRef.current?.focus();
+        return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [isOpen, onClose]);
+
+    useEffect(() => {
         if (shouldScrollRef.current || isNearBottomRef.current) {
             requestAnimationFrame(() => {
                 scrollMessagesToBottom();
@@ -125,10 +137,19 @@ function ChatbotWindow({ isOpen }) {
         >
             <header className="chatbot-header">
                 <img src={chatbotIcon} alt="" className="chatbot-header-avatar" />
-                <div>
+                <div className="chatbot-header-info">
                     <h2>Agos</h2>
                     <p><span className="chatbot-online-dot" /> Online</p>
                 </div>
+                <button
+                    type="button"
+                    className="chatbot-close"
+                    onClick={onClose}
+                    aria-label="Close AGOS Assistant"
+                    title="Close chat"
+                >
+                    <X size={18} aria-hidden="true" />
+                </button>
             </header>
 
             <div ref={messagesRef} className="chatbot-messages" onScroll={handleMessagesScroll}>
@@ -146,7 +167,7 @@ function ChatbotWindow({ isOpen }) {
                             </div>
                             <span className="chatbot-timestamp">{formatTime(message.timestamp)}</span>
                         </div>
-                        {message.role === "user" && <span className="chatbot-user-avatar"><UserRound size={14} /></span>}
+                        {message.role === "user" && <span className="chatbot-user-avatar"><UserRound size={20} /></span>}
                     </div>
                 ))}
 
@@ -160,7 +181,7 @@ function ChatbotWindow({ isOpen }) {
                 )}
 
                 {messages.length === 1 && (
-                    <div className="flex flex-wrap gap-2 pt-1">
+                    <div className="chatbot-prompts">
                         {QUICK_PROMPTS.map((prompt) => (
                             <button
                                 key={prompt}
@@ -187,6 +208,7 @@ function ChatbotWindow({ isOpen }) {
                 </button>
                 <input
                     type="text" id="chat-input"
+                    ref={inputRef}
                     value={input}
                     onChange={(event) => setInput(event.target.value)}
                     disabled={isLoading}
@@ -200,17 +222,16 @@ function ChatbotWindow({ isOpen }) {
                     disabled={isLoading || !input.trim()}
                     className="chatbot-send"
                 >
-                    <SendHorizontal size={19} />
+                    <SendHorizontal size={18} />
                 </button>
             </form>
 
             <div className="chatbot-emergency">
-                <CircleAlert size={20} />
-
-                <p>In an immediate emergency, contact your local emergency hotline.</p>
+                <CircleAlert size={16} aria-hidden="true" />
+                <p className="chatbot-emergency-text">In an emergency, contact your local hotline.</p>
 
                 <Link to="/emergency" className="chatbot-emergency-link">
-                    View Emergency Hotlines <MoveRight size={16} />
+                    Hotlines <MoveRight size={13} />
                 </Link>
             </div>
         </section>
