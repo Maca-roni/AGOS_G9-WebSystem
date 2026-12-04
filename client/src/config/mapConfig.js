@@ -104,7 +104,7 @@ export function getHazardStyle(feature) {
     const level = String(feature?.properties?.Var || feature?.properties?.hazard_level || "1");
     const styleKey = { "1": "low", "2": "medium", "3": "high" }[level] || level.toLowerCase();
     return {
-        ...hazardStyles[level] || hazardStyles.low,
+        ...hazardStyles[styleKey] || hazardStyles.low,
         fillOpacity: 0.28,
         opacity: 0.9,
         weight: 1.5,

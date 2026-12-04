@@ -224,7 +224,6 @@ function ChatbotWindow({ isOpen, onClose }) {
                         {error}
                     </p>
                 )}
-                <div ref={messagesEndRef} />
             </div>
 
             <form className="chatbot-input-row" onSubmit={handleSubmit}>

@@ -813,13 +813,6 @@ function FloodMapLeaflet({
         else map.removeLayer(layer);
     }
 
-    useEffect(() => {
-        if (hazardLayer.current) {
-            if (showHazard) hazardLayer.current.addTo(mapInstance.current);
-            else hazardLayer.current.remove();
-        }
-    }, [showHazard]);
-
     return (
         <div className={`relative h-full overflow-hidden bg-slate-200 ${preview ? "min-h-0 flood-map-preview" : "min-h-[24rem] flood-map-full"}`}>
             <div ref={mapElement} className={`h-full w-full ${preview ? "min-h-0" : "min-h-[24rem]"}`} aria-label={`${preview ? "Preview of" : "Interactive"} Batangas City flood hazard map`} />
