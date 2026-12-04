@@ -1,5 +1,5 @@
 <div align="center">
-<img src="AGOS/Sagap_banner.webp" width="500" alt="AGOS banner">
+<img src="docs/assets/agos-banner.webp" width="500" alt="AGOS banner">
  
 <h1 align="center">🌊 A.G.O.S. — Abiso at Gabay sa Oras ng Sakuna</h1>
 <i>"Sa bawat AGOS, may gabay."</i>
@@ -96,7 +96,7 @@ The database uses primary keys and foreign key constraints to maintain relations
 
 ```bash
 _G9-WebSystem/
-├── .env.example                # Server and local development environment variables
+├── .github/                    # GitHub Actions CI and Dependabot config
 ├── .gitignore
 ├── README.md
 ├── client/                     # React + Vite web application
@@ -118,18 +118,26 @@ _G9-WebSystem/
 │       │   └── admin/           # Admin dashboard pages
 │       ├── routes/              # Route guards
 │       └── services/            # API, Supabase, and feature services
-├── server/                     # Node.js chatbot API server
-│   ├── index.js                 # Server entry point
-│   ├── chat.js                  # Chat request handling
-│   ├── providers.js             # LLM provider integrations
-│   ├── systemPrompt.js          # Chatbot system prompt
-│   ├── localReply.js            # Local fallback replies
-│   ├── config.js                # Server configuration
-│   ├── floodReportsStore.js     # Flood report data access
-│   ├── data/
-│   │   └── flood-reports.json
-│   └── chat.test.js
-└── package-lock.json
+├── docs/                       # Documentation, assets, and security checks
+│   ├── assets/
+│   │   └── agos-banner.webp
+│   └── security/
+│       ├── security-test-log.md
+│       └── smoke-checks.mjs
+└── server/                     # Node.js API server
+    ├── .env.example             # Server environment variables
+    ├── index.js                 # Server entry point
+    ├── chat.js                  # Chat request handling
+    ├── providers.js             # LLM provider integrations
+    ├── systemPrompt.js          # Chatbot system prompt
+    ├── localReply.js            # Local fallback replies
+    ├── config.js                # Server configuration
+    ├── floodReportsStore.js     # Flood report data access
+    ├── floodRaster/             # Flood susceptibility and rainfall raster jobs
+    ├── data/
+    │   └── flood-reports.json
+    ├── sql/                     # Database SQL policies and schemas
+    └── chat.test.js
 ```
  
 ## 🖥️ How to Run the Project
@@ -162,7 +170,9 @@ Make sure the following are installed or available:
 3. Install the backend dependencies:
 
    ```bash
+   cd server
    npm install
+   cd ..
    ```
 
 4. Install the frontend dependencies:
@@ -176,20 +186,20 @@ Make sure the following are installed or available:
 5. Create the environment files by copying the provided examples:
 
    ```bash
-   cp .env.example .env
+   cp server/.env.example server/.env
    cp client/.env.example client/.env
    ```
 
    On Windows PowerShell, use:
 
    ```powershell
-   Copy-Item .env.example .env
+   Copy-Item server/.env.example server/.env
    Copy-Item client/.env.example client/.env
    ```
 
 6. Configure the environment variables:
 
-   - In the root `.env`, add your Supabase credentials and at least one chatbot provider API key.
+   - In `server/.env`, add your Supabase credentials and at least one chatbot provider API key.
    - In `client/.env`, add your Supabase credentials and configure the backend URL:
 
    ```env
@@ -205,6 +215,7 @@ Open two terminals in the project root directory.
 **Terminal 1 — Backend**
 
 ```bash
+cd server
 npm run dev
 ```
 
