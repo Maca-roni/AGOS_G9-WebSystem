@@ -1,6 +1,7 @@
 import { MapPinned } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import TransportationMap, { evacuationDestinations } from "../components/TransportationMap";
+import TransportationMap from "../components/TransportationMap";
+import useEvacuationCenters from "../hooks/useEvacuationCenters";
 import {
     listFloodReports,
     subscribeToFloodReports,
@@ -10,10 +11,16 @@ import {
     listRoutes,
     subscribeToRoutes,
 } from "../services/transportRoutesService";
+import { hasEvacuationCenterSpace } from "../services/resourceDirectoryService";
 import "../transportation.css";
 
 function Transportation() {
-    const [availableDestinations, setAvailableDestinations] = useState(evacuationDestinations);
+    const { centers, loading: centersLoading, error: centersError } = useEvacuationCenters();
+    const routeDestinations = useMemo(
+        () => centers.filter(hasEvacuationCenterSpace),
+        [centers],
+    );
+    const [availableDestinations, setAvailableDestinations] = useState(routeDestinations);
     const [locationKnown, setLocationKnown] = useState(false);
     const [selectedDestinationId, setSelectedDestinationId] = useState(null);
     const [floodReports, setFloodReports] = useState([]);
@@ -67,6 +74,10 @@ function Transportation() {
         [floodReports, routes],
     );
 
+    useEffect(() => {
+        setAvailableDestinations(routeDestinations);
+    }, [routeDestinations]);
+
     function handleDestinationsSorted(sortedDestinations) {
         setAvailableDestinations(sortedDestinations);
         setLocationKnown(true);
@@ -76,6 +87,7 @@ function Transportation() {
         <main className="transportation-page">
             <section className="transport-map-wrap bg-white p-2">
                 <TransportationMap
+                    destinations={routeDestinations}
                     onDestinationsSorted={handleDestinationsSorted}
                     requestedDestinationId={selectedDestinationId}
                     onDestinationSelected={setSelectedDestinationId}
@@ -85,6 +97,7 @@ function Transportation() {
                     requestedLocalRouteId={selectedLocalRouteId}
                     highlightedDestinationId={routeStatus.recommendedDestination?.id}
                 />
+                {centersError && <p role="alert" className="transport-empty">{centersError}</p>}
                 <div className="transport-legend">
                     <span><i className="transport-dot suspended" />Suspended</span>
                     <span><i className="transport-dot affected" />Affected</span>
@@ -99,6 +112,14 @@ function Transportation() {
                         <p className="transport-list-caption">{locationKnown ? "Nearest evacuation centers first" : "Evacuation centers"}</p>
                     </div>
                     <div className="transport-card-middle">
+                        {centersLoading && (
+                            <p role="status" className="transport-empty">Loading evacuation centers...</p>
+                        )}
+                        {!centersLoading && !centersError && !routeDestinations.length && (
+                            <p className="transport-empty">
+                                No open evacuation centers with confirmed available capacity are listed. Update center status, capacity, and occupancy in the admin directory.
+                            </p>
+                        )}
                         <ol className="transport-destination-list">
                             {availableDestinations.map((destination) => (
                                 <li

@@ -39,6 +39,10 @@ Tuwing may bagyo o malakas na ulan, ang pinakamahalaga ay **maagang abiso** at *
  
  
 ## 🗄️ Database Design
+
+### Supabase resource directory setup
+
+Run `server/sql/resource_directories.sql` in the Supabase SQL Editor to create the hotline and evacuation-center tables, their access policies, and realtime publication entries. The script seeds the previously listed Batangas City contacts and map centers; seeded centers remain closed with unknown capacity and occupancy until administrators confirm their location, operating status, and available capacity.
  
 AGOS uses a relational database. Main tables:
  

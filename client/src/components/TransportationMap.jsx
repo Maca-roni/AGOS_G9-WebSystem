@@ -12,12 +12,7 @@ import {
     ROUTE_AVOIDANCE_BUFFER_METERS,
 } from "../lib/routeAvoidance";
 
-export const evacuationDestinations = [
-    { id: "sports-coliseum", name: "Batangas City Sports Coliseum", type: "Evacuation center", position: [13.7569, 121.0583] },
-    { id: "sta-rita-court", name: "Sta. Rita Covered Court", type: "Evacuation center", position: [13.7418, 121.0627] },
-    { id: "batangas-national-high-school", name: "Batangas National High School", type: "Evacuation center", position: [13.7564, 121.0628] },
-    { id: "university-of-batangas", name: "University of Batangas", type: "Evacuation center", position: [13.7528, 121.0581] },
-];
+const EMPTY_DESTINATIONS = [];
 
 const destinationIcon = L.divIcon({
     className: "transport-destination-marker",
@@ -70,48 +65,51 @@ const routeColors = {
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CACHE_PREFIX = "transport_routes_";
 
-function getCacheKey(position) {
-    const lat = Number(position[0]).toFixed(3);
-    const lng = Number(position[1]).toFixed(3);
-    return `${lat},${lng}`;
+function getDestinationSignature(destinations) {
+    return JSON.stringify(
+        destinations
+            .map(({ id, position }) => [id, position[0], position[1]])
+            .sort((first, second) => String(first[0]).localeCompare(String(second[0]))),
+    );
 }
 
-function saveSortedCache(position, destinations) {
+function getCacheKey(position, destinations) {
+    const lat = Number(position[0]).toFixed(3);
+    const lng = Number(position[1]).toFixed(3);
+    return `${lat},${lng}_${getDestinationSignature(destinations)}`;
+}
+
+function saveSortedCache(position, centers, sortedDestinations) {
     if (typeof sessionStorage === "undefined") return;
     try {
-        const key = getCacheKey(position);
-        const altKey = `${Number(position[0]).toFixed(3)}_${Number(position[1]).toFixed(3)}`;
+        const key = `${CACHE_PREFIX}${getCacheKey(position, centers)}`;
         const payload = JSON.stringify({
             timestamp: Date.now(),
             position,
-            destinations,
-            data: destinations,
+            destinationSignature: getDestinationSignature(centers),
+            destinations: sortedDestinations,
+            data: sortedDestinations,
         });
         sessionStorage.setItem(key, payload);
-        sessionStorage.setItem(altKey, payload);
-        sessionStorage.setItem(`${CACHE_PREFIX}${key}`, payload);
-        sessionStorage.setItem(`transport_destinations_${altKey}`, payload);
         sessionStorage.setItem("transport_last_pos_key", key);
     } catch {
         // Ignore potential sessionStorage quota errors
     }
 }
 
-function getCachedSorted(position) {
+function getCachedSorted(position, centers) {
     if (typeof sessionStorage === "undefined") return null;
     try {
-        const key = getCacheKey(position);
-        const altKey = `${Number(position[0]).toFixed(3)}_${Number(position[1]).toFixed(3)}`;
-        const raw =
-            sessionStorage.getItem(key) ||
-            sessionStorage.getItem(altKey) ||
-            sessionStorage.getItem(`${CACHE_PREFIX}${key}`) ||
-            sessionStorage.getItem(`transport_destinations_${altKey}`);
+        const key = `${CACHE_PREFIX}${getCacheKey(position, centers)}`;
+        const raw = sessionStorage.getItem(key);
         if (!raw) return null;
         const entry = JSON.parse(raw);
-        if (!entry || Date.now() - entry.timestamp > CACHE_TTL_MS) {
+        if (
+            !entry ||
+            Date.now() - entry.timestamp > CACHE_TTL_MS ||
+            entry.destinationSignature !== getDestinationSignature(centers)
+        ) {
             sessionStorage.removeItem(key);
-            sessionStorage.removeItem(altKey);
             return null;
         }
         return entry.destinations || entry.data || null;
@@ -120,31 +118,22 @@ function getCachedSorted(position) {
     }
 }
 
-function getMountCache() {
-    if (typeof sessionStorage === "undefined") return null;
-    try {
-        const lastKey = sessionStorage.getItem("transport_last_pos_key");
-        if (lastKey) {
-            const raw = sessionStorage.getItem(lastKey) || sessionStorage.getItem(`${CACHE_PREFIX}${lastKey}`);
-            if (raw) {
-                const entry = JSON.parse(raw);
-                if (entry && Date.now() - entry.timestamp <= CACHE_TTL_MS) {
-                    return entry.destinations || entry.data || null;
-                }
-            }
-        }
-        for (let i = 0; i < sessionStorage.length; i++) {
-            const k = sessionStorage.key(i);
-            if (!k) continue;
-            try {
-                const entry = JSON.parse(sessionStorage.getItem(k));
-                if (entry && entry.timestamp && Date.now() - entry.timestamp <= CACHE_TTL_MS && (entry.destinations || entry.data)) {
-                    return entry.destinations || entry.data;
-                }
-            } catch {}
-        }
-    } catch {}
-    return null;
+function createDestinationPopup(destination) {
+    const root = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = destination.name;
+    root.appendChild(title);
+    if (destination.address) {
+        const address = document.createElement("p");
+        address.textContent = destination.address;
+        root.appendChild(address);
+    }
+    if (Number.isFinite(destination.capacity) && Number.isFinite(destination.occupied)) {
+        const capacity = document.createElement("p");
+        capacity.textContent = `Occupancy: ${destination.occupied} / ${destination.capacity}`;
+        root.appendChild(capacity);
+    }
+    return root;
 }
 
 function createFloodReportPopup(report) {
@@ -198,6 +187,7 @@ function getRouteStatus(route, floodReports, ignoredReports = []) {
 }
 
 function TransportationMap({
+    destinations = EMPTY_DESTINATIONS,
     onDestinationsSorted,
     requestedDestinationId,
     onDestinationSelected,
@@ -262,7 +252,7 @@ function TransportationMap({
         const [latitude, longitude] = position;
         const coordinates = [
             `${longitude},${latitude}`,
-            ...evacuationDestinations.map((d) => `${d.position[1]},${d.position[0]}`),
+            ...destinations.map((d) => `${d.position[1]},${d.position[0]}`),
         ].join(";");
         const response = await fetch(
             `https://router.project-osrm.org/table/v1/driving/${coordinates}?sources=0&annotations=duration,distance`,
@@ -395,7 +385,7 @@ function TransportationMap({
     function getDetourMessage(result, destination) {
         if (result.kind === "destination-inside") {
             const recommendedDestination = findNearestSafeDestination(
-                evacuationDestinations,
+                destinations,
                 userPosition.current,
                 floodReportsRef.current,
                 ROUTE_AVOIDANCE_BUFFER_METERS,
@@ -419,7 +409,7 @@ function TransportationMap({
     async function rerouteAroundHazards() {
         if (detourInfo.current.detourLoading || detourInfo.current.isDetour) return;
         const originalRoute = baseRoute.current;
-        const destination = evacuationDestinations.find(
+        const destination = destinations.find(
             (item) => item.id === selectedDestination.current,
         );
         const origin = userPosition.current;
@@ -444,7 +434,7 @@ function TransportationMap({
         );
         if (destinationInsideReports.length) {
             const recommendedDestination = findNearestSafeDestination(
-                evacuationDestinations,
+                destinations,
                 origin,
                 floodReportsRef.current,
                 ROUTE_AVOIDANCE_BUFFER_METERS,
@@ -540,6 +530,12 @@ function TransportationMap({
     }
 
     async function refreshRoutes(position, destinationId = selectedDestination.current) {
+        if (!destinations.length) {
+            onDestinationsSorted?.([]);
+            resetDetour();
+            return;
+        }
+
         routeAbortController.current?.abort();
         const controller = new AbortController();
         routeAbortController.current = controller;
@@ -547,13 +543,13 @@ function TransportationMap({
         routeRequestId.current = requestId;
 
         try {
-            let sortedDestinations = getCachedSorted(position);
+            let sortedDestinations = getCachedSorted(position, destinations);
 
             if (!sortedDestinations) {
                 const tableData = await fetchRoadTable(position, controller.signal);
                 if (!isCurrentRouteRequest(requestId)) return;
 
-                const destinationsWithRoad = evacuationDestinations.map((destination, index) => ({
+                const destinationsWithRoad = destinations.map((destination, index) => ({
                     ...destination,
                     routeDistance: tableData.distances?.[0]?.[index + 1] ?? null,
                     routeDuration: tableData.durations?.[0]?.[index + 1] ?? null,
@@ -568,16 +564,16 @@ function TransportationMap({
                     );
                 });
 
-                saveSortedCache(position, sortedDestinations);
+                saveSortedCache(position, destinations, sortedDestinations);
             }
 
             if (!isCurrentRouteRequest(requestId)) return;
 
             onDestinationsSorted?.(sortedDestinations);
 
-            const selected = destinationId
-                ? evacuationDestinations.find((destination) => destination.id === destinationId)
-                : sortedDestinations.find((d) => d.routeDuration !== null) || sortedDestinations[0];
+            const selected = destinations.find((destination) => destination.id === destinationId)
+                || sortedDestinations.find((destination) => destination.routeDuration !== null)
+                || sortedDestinations[0];
 
             if (!selected) {
                 resetDetour();
@@ -650,7 +646,7 @@ function TransportationMap({
         map.setView(position, Math.max(map.getZoom(), 12));
         setLocationStatus("Location found.");
 
-        const straightSorted = evacuationDestinations
+        const straightSorted = destinations
             .map((destination) => ({
                 ...destination,
                 routeDistance: distanceBetweenMeters(position, destination.position),
@@ -672,10 +668,6 @@ function TransportationMap({
     }
 
     useEffect(() => {
-        const cached = getMountCache();
-        if (cached) {
-            onDestinationsSorted?.(cached);
-        }
         const map = L.map(mapElement.current, { center: [13.772, 121.06], zoom: 14, zoomControl: false });
         mapInstance.current = map;
         let resizeFrame = null;
@@ -690,16 +682,6 @@ function TransportationMap({
         resizeObserver.observe(mapElement.current);
         L.control.zoom({ position: "bottomright" }).addTo(map);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
-        evacuationDestinations.forEach((destination) => {
-            const marker = L.marker(destination.position, { icon: destinationIcon, title: destination.name })
-                .addTo(map)
-                .bindTooltip(destination.name, { direction: "top", offset: [0, -14] })
-                .bindPopup(`<strong>${destination.name}</strong><br>${destination.type}`)
-                .on("click", () => {
-                    selectDestination(destination);
-                });
-            destinationMarkers.current.set(destination.id, marker);
-        });
         invalidateMapSize();
         return () => {
             resizeObserver.disconnect();
@@ -719,6 +701,47 @@ function TransportationMap({
             map.remove();
         };
     }, []);
+
+    // Destination changes trigger marker and route refresh; the callbacks below use this render's current values.
+    useEffect(() => {
+        const map = mapInstance.current;
+        if (!map) return;
+
+        destinationMarkers.current.forEach((marker) => marker.remove());
+        destinationMarkers.current.clear();
+        destinations.forEach((destination) => {
+            const tooltip = document.createElement("span");
+            tooltip.textContent = destination.name;
+            const marker = L.marker(destination.position, { icon: destinationIcon, title: destination.name })
+                .addTo(map)
+                .bindTooltip(tooltip, { direction: "top", offset: [0, -14] })
+                .bindPopup(createDestinationPopup(destination))
+                .on("click", () => selectDestination(destination));
+            destinationMarkers.current.set(destination.id, marker);
+        });
+
+        const selectedStillAvailable = destinations.some(
+            (destination) => destination.id === selectedDestination.current,
+        );
+        if (selectedDestination.current && !selectedStillAvailable) {
+            selectedDestination.current = null;
+            onDestinationSelected(null);
+        }
+        routeAbortController.current?.abort();
+        routeData.current.clear();
+        resetDetour(null);
+
+        if (destinations.length && userPosition.current) {
+            refreshRoutes(
+                userPosition.current,
+                selectedStillAvailable ? selectedDestination.current : undefined,
+            );
+        } else if (!destinations.length) {
+            selectedDestination.current = null;
+            onDestinationsSorted?.([]);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [destinations]);
 
     useEffect(() => {
         destinationMarkers.current.forEach((marker, destinationId) => {
@@ -742,9 +765,9 @@ function TransportationMap({
 
     useEffect(() => {
         if (!requestedDestinationId) return;
-        const destination = evacuationDestinations.find((item) => item.id === requestedDestinationId);
+        const destination = destinations.find((item) => item.id === requestedDestinationId);
         if (destination && selectedDestination.current !== destination.id) selectDestination(destination);
-    }, [requestedDestinationId]);
+    }, [requestedDestinationId, destinations]);
 
     // Report updates reset detours using the latest route refs without retriggering on render callbacks.
     useEffect(() => {

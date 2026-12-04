@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Building2, Plus, Trash2 } from "lucide-react";
+import { Building2, Edit2, Plus, Trash2 } from "lucide-react";
 import {
     listEvacuationCenters,
     saveEvacuationCenter,
@@ -12,7 +12,15 @@ import LoadingState from "../../components/admin/LoadingState";
 import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import SectionPanel from "../../components/admin/SectionPanel";
 
-const emptyForm = { name: "", address: "", capacity: "" };
+const emptyForm = {
+    name: "",
+    address: "",
+    latitude: "",
+    longitude: "",
+    capacity: "",
+    occupied: "",
+    status: "closed",
+};
 
 const inputClass =
     "min-h-10 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus-visible:ring-2 focus:ring-primary";
@@ -45,13 +53,25 @@ export default function AdminEvacuationCenters() {
         try {
             await saveEvacuationCenter(form);
             setForm(emptyForm);
-            setNotice("Evacuation center added successfully.");
+            setNotice(form.id ? "Evacuation center updated." : "Evacuation center added successfully.");
             load();
         } catch (saveError) {
             setError(saveError.message || "Unable to save evacuation center.");
         } finally {
             setSaving(false);
         }
+    }
+
+    function editCenter(item) {
+        setForm({
+            ...item,
+            latitude: item.latitude == null ? "" : String(item.latitude),
+            longitude: item.longitude == null ? "" : String(item.longitude),
+            capacity: item.capacity == null ? "" : String(item.capacity),
+            occupied: item.occupied == null ? "" : String(item.occupied),
+        });
+        setError("");
+        setNotice("");
     }
 
     async function removeCenter() {
@@ -89,12 +109,12 @@ export default function AdminEvacuationCenters() {
             {error && <ErrorState message={error} onRetry={load} />}
 
             <SectionPanel
-                title="Add an evacuation center"
-                description="Capacity and occupancy are sample values until connected to an operations data source."
+                title={form.id ? "Edit evacuation center" : "Add an evacuation center"}
+                description="Only open centers with space available are offered for evacuation routing. Keep location and occupancy current."
             >
                 <form
                     onSubmit={submit}
-                    className="grid gap-3 p-5 md:grid-cols-[1.2fr_1.4fr_0.7fr_auto]"
+                    className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4"
                 >
                     <input
                         required
@@ -116,21 +136,83 @@ export default function AdminEvacuationCenters() {
                     />
                     <input
                         required
+                        type="number"
+                        min="-90"
+                        max="90"
+                        step="any"
+                        value={form.latitude}
+                        onChange={(event) =>
+                            setForm({ ...form, latitude: event.target.value })
+                        }
+                        placeholder="Latitude"
+                        aria-label="Latitude"
+                        className={inputClass}
+                    />
+                    <input
+                        required
+                        type="number"
+                        min="-180"
+                        max="180"
+                        step="any"
+                        value={form.longitude}
+                        onChange={(event) =>
+                            setForm({ ...form, longitude: event.target.value })
+                        }
+                        placeholder="Longitude"
+                        aria-label="Longitude"
+                        className={inputClass}
+                    />
+                    <input
+                        required
                         min="1"
                         type="number"
                         value={form.capacity}
                         onChange={(event) =>
                             setForm({ ...form, capacity: event.target.value })
                         }
-                        placeholder="Capacity"
+                        placeholder="Total capacity"
+                        aria-label="Total capacity"
                         className={inputClass}
                     />
+                    <input
+                        required
+                        min="0"
+                        type="number"
+                        value={form.occupied}
+                        onChange={(event) =>
+                            setForm({ ...form, occupied: event.target.value })
+                        }
+                        placeholder="Current occupancy"
+                        aria-label="Current occupancy"
+                        className={inputClass}
+                    />
+                    <select
+                        value={form.status}
+                        onChange={(event) =>
+                            setForm({ ...form, status: event.target.value })
+                        }
+                        aria-label="Center status"
+                        className={inputClass}
+                    >
+                        <option value="open">Open</option>
+                        <option value="closed">Closed</option>
+                    </select>
                     <button
                         disabled={saving}
                         className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-bold text-white disabled:opacity-60"
                     >
-                        <Plus size={16} /> {saving ? "Adding..." : "Add center"}
+                        {form.id ? <Edit2 size={16} /> : <Plus size={16} />}
+                        {saving ? "Saving..." : form.id ? "Save changes" : "Add center"}
                     </button>
+                    {form.id && (
+                        <button
+                            type="button"
+                            onClick={() => setForm(emptyForm)}
+                            className="min-h-10 rounded-lg border border-gray-300 px-4 text-sm font-semibold text-text"
+                        >
+                            Cancel edit
+                        </button>
+                    )}
                 </form>
             </SectionPanel>
 
@@ -143,9 +225,16 @@ export default function AdminEvacuationCenters() {
             ) : (
                 <div className="grid gap-4 md:grid-cols-2">
                     {items.map((item) => {
-                        const occupancy = item.capacity
+                        const hasCapacity = Number.isFinite(item.capacity)
+                            && Number.isFinite(item.occupied)
+                            && item.capacity > 0;
+                        const occupancy = hasCapacity
                             ? Math.round((item.occupied / item.capacity) * 100)
-                            : 0;
+                            : null;
+                        const full = hasCapacity && item.occupied >= item.capacity;
+                        const displayStatus = item.status === "open" && full
+                            ? "Full"
+                            : item.status;
 
                         return (
                             <SectionPanel key={item.id} className="p-5">
@@ -165,12 +254,14 @@ export default function AdminEvacuationCenters() {
                                     </div>
                                     <span
                                         className={`rounded-full px-2.5 py-1 text-xs font-bold capitalize ${
-                                            item.status === "open"
+                                            item.status === "open" && !full
                                                 ? "bg-green-100 text-green-800"
-                                                : "bg-gray-100 text-text/60"
+                                                : full
+                                                    ? "bg-amber-100 text-amber-800"
+                                                    : "bg-gray-100 text-text/60"
                                         }`}
                                     >
-                                        {item.status}
+                                        {displayStatus}
                                     </span>
                                 </div>
 
@@ -178,31 +269,52 @@ export default function AdminEvacuationCenters() {
                                     <div>
                                         <p className="text-xs text-text/55">Occupancy</p>
                                         <p className="mt-1 text-xl font-extrabold text-secondary">
-                                            {item.occupied}{" "}
-                                            <span className="text-sm font-semibold text-text/50">
-                                                / {item.capacity}
-                                            </span>
+                                            {hasCapacity ? (
+                                                <>
+                                                    {item.occupied}{" "}
+                                                    <span className="text-sm font-semibold text-text/50">
+                                                        / {item.capacity}
+                                                    </span>
+                                                </>
+                                            ) : (
+                                                "Not reported"
+                                            )}
                                         </p>
                                     </div>
-                                    <p className="text-sm font-bold text-secondary">
-                                        {occupancy}%
+                                    {occupancy !== null && (
+                                        <p className="text-sm font-bold text-secondary">{occupancy}%</p>
+                                    )}
+                                </div>
+
+                                {occupancy !== null ? (
+                                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-gray-100">
+                                        <div
+                                            className="h-full rounded-full bg-primary"
+                                            style={{ width: `${Math.min(occupancy, 100)}%` }}
+                                        />
+                                    </div>
+                                ) : (
+                                    <p className="mt-2 text-xs text-amber-800">
+                                        Update capacity and occupancy before relying on availability.
                                     </p>
-                                </div>
+                                )}
 
-                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-gray-100">
-                                    <div
-                                        className="h-full rounded-full bg-primary"
-                                        style={{ width: `${Math.min(occupancy, 100)}%` }}
-                                    />
+                                <div className="mt-5 flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => editCenter(item)}
+                                        className="inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-xs font-bold text-primary hover:bg-primary/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <Edit2 size={15} /> Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setRemove(item)}
+                                        className="inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-xs font-bold text-risk-high hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-risk-high"
+                                    >
+                                        <Trash2 size={15} /> Delete
+                                    </button>
                                 </div>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setRemove(item)}
-                                    className="mt-5 inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-xs font-bold text-risk-high hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-risk-high"
-                                >
-                                    <Trash2 size={15} /> Delete
-                                </button>
                             </SectionPanel>
                         );
                     })}

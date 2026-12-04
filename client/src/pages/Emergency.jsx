@@ -9,9 +9,12 @@ import { ChevronDown, MapPin, Phone } from "lucide-react";
 import { getLocalResponse } from "../services/emergencyService.js";
 import {
     barangays,
-    cityWideHotlines,
     defaultLocalResponse,
 } from "../data/emergencyData.js";
+import {
+    listActiveHotlines,
+    subscribeToPublicResourceChanges,
+} from "../services/resourceDirectoryService";
 
 const hasNumber = (item) =>
     Boolean(item) && typeof item.number === "string" && item.number.trim().length > 0;
@@ -20,6 +23,36 @@ function Emergency() {
     const [barangay, setBarangay] = useState("Alangilan");
     const [localResponse, setLocalResponse] = useState(defaultLocalResponse);
     const [loading, setLoading] = useState(false);
+    const [cityWideHotlines, setCityWideHotlines] = useState([]);
+    const [hotlinesError, setHotlinesError] = useState("");
+
+    useEffect(() => {
+        let isMounted = true;
+
+        async function refreshHotlines() {
+            try {
+                const hotlines = await listActiveHotlines();
+                if (!isMounted) return;
+                setCityWideHotlines(hotlines);
+                setHotlinesError("");
+            } catch (error) {
+                console.error("Unable to load public hotline directory.", error);
+                if (isMounted) {
+                    setCityWideHotlines([]);
+                    setHotlinesError("City-wide hotline data is unavailable. Call 911 for immediate emergencies.");
+                }
+            }
+        }
+
+        refreshHotlines();
+        const unsubscribe = subscribeToPublicResourceChanges(refreshHotlines, {
+            evacuationCenters: false,
+        });
+        return () => {
+            isMounted = false;
+            unsubscribe();
+        };
+    }, []);
 
     useEffect(() => {
         let isMounted = true;
@@ -234,8 +267,14 @@ const natHotlines = [
                     {!loading && barangayHotlines.length === 0 && (
                         <p className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-3 text-sm font-semibold text-text/70">
                             {barangay
-                                ? `No barangay number listed for ${barangay}. Call CDRRMO (043) 702-3902.`
+                                ? `No barangay number listed for ${barangay}. Call 911 for immediate emergencies.`
                                 : "Select your barangay to see its hotline. City-wide numbers are shown below."}
+                        </p>
+                    )}
+
+                    {hotlinesError && (
+                        <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                            {hotlinesError}
                         </p>
                     )}
 

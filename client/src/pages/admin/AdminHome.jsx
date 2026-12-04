@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { formatRelativeTime } from "../../lib/adminRules";
+import { formatRelativeTime, isExpired } from "../../lib/adminRules";
 import { getOverview, subscribeToOverview } from "../../services/admin/overviewService";
 import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import EmptyState from "../../components/admin/EmptyState";
@@ -197,26 +197,38 @@ export default function AdminHome() {
 
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,0.8fr)]">
                 <SectionPanel
-                    title="Batangas City hazard overview"
+                    title={<Link to="/admin/locations?view=hazards" className="hover:text-primary focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Batangas City hazard overview</Link>}
                     description="Preview of flood conditions with available coordinates."
                     actions={<Link to="/admin/locations?view=hazards" className="text-xs font-bold text-primary">View monitoring <ArrowUpRight size={13} className="ml-1 inline" /></Link>}
                 >
                     {hasMappedConditions ? (
                         <HazardOverviewMap conditions={conditions} />
                     ) : (
-                        <div className="p-5"><EmptyState title="No mapped conditions" message="No flood-condition records include usable coordinates." /></div>
+                        <div className="space-y-3 p-5">
+                            <EmptyState title="No mapped conditions" message="Active flood reports with coordinates will appear here." />
+                            <Link to="/admin/locations?view=hazards" className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-hover">
+                                Enter a flood report
+                            </Link>
+                        </div>
                     )}
                 </SectionPanel>
 
-                <SectionPanel title="Active alerts" description="Published communications requiring public attention." actions={<Link to="/admin/communications" className="text-primary"><ChevronRight size={18} /></Link>}>
+                <SectionPanel title={<Link to="/admin/communications" className="hover:text-primary focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Active alerts</Link>} description="Published communications requiring public attention." actions={<Link to="/admin/communications" aria-label="Manage active alerts" className="text-xs font-bold text-primary">Manage alerts <ArrowUpRight size={13} className="ml-1 inline" /></Link>}>
                     <div className="space-y-4 p-5">
-                        {!alerts.length ? <EmptyState message="No active alerts." /> : alerts.map((alert) => (
+                        {!alerts.length ? (
+                            <>
+                                <EmptyState message="No active alerts." />
+                                <Link to="/admin/communications" className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-hover">
+                                    Create or publish an alert
+                                </Link>
+                            </>
+                        ) : alerts.map((alert) => (
                             <Link key={alert.id} to="/admin/communications" className="flex gap-3">
                                 <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${dotClasses[alert.severity] || "bg-text/40"}`} />
                                 <span className="min-w-0 flex-1">
                                     <span className="block text-xs font-bold text-secondary">{alert.title}</span>
                                     <span className="mt-1 block text-[11px] leading-relaxed text-text/60">{alert.description || "No description provided."}</span>
-                                    <span className="mt-1 block text-[10px] text-text/45">{formatRelativeTime(alert.created_at || alert.starts_at)}</span>
+                                    <span className="mt-1 block text-[10px] text-text/45">{formatRelativeTime(alert.createdAt || alert.created_at || alert.startsAt || alert.starts_at)}</span>
                                 </span>
                             </Link>
                         ))}
@@ -225,17 +237,24 @@ export default function AdminHome() {
             </div>
 
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.8fr)]">
-                <SectionPanel title="Barangay risk indicators" description="Current non-expired flood-condition records." actions={<Link to="/admin/locations?view=hazards" className="text-xs font-bold text-primary">View all <ArrowUpRight size={13} className="inline" /></Link>}>
-                    {!conditions.length ? <div className="p-5"><EmptyState message="No current flood conditions." /></div> : (
+                <SectionPanel title={<Link to="/admin/locations?view=hazards" className="hover:text-primary focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Barangay risk indicators</Link>} description="Active flood reports by location and severity." actions={<Link to="/admin/locations?view=hazards" className="text-xs font-bold text-primary">View all <ArrowUpRight size={13} className="inline" /></Link>}>
+                    {!conditions.length ? (
+                        <div className="space-y-3 p-5">
+                            <EmptyState message="No current flood conditions." />
+                            <Link to="/admin/locations?view=hazards" className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-hover">
+                                Enter a flood report
+                            </Link>
+                        </div>
+                    ) : (
                         <div className="overflow-x-auto p-5">
                             <table className="w-full min-w-[450px] text-left text-xs">
-                                <thead className="border-b border-gray-200 text-[10px] uppercase tracking-wider text-text/50"><tr><th className="pb-3">Barangay</th><th className="pb-3">Risk level</th><th className="pb-3">Confidence / reports</th><th className="pb-3">Action</th></tr></thead>
+                                <thead className="border-b border-gray-200 text-[10px] uppercase tracking-wider text-text/50"><tr><th className="pb-3">Reported location</th><th className="pb-3">Risk level</th><th className="pb-3">Reports</th><th className="pb-3">Action</th></tr></thead>
                                 <tbody className="divide-y divide-gray-100">
                                     {conditions.map((condition) => (
                                         <tr key={condition.id}>
-                                            <td className="py-3 font-semibold">{condition.barangays?.name || condition.barangay_id || "Unknown"}</td>
+                                            <td className="py-3 font-semibold">{condition.barangays?.name || condition.locationName || condition.barangay_id || "Unknown"}</td>
                                             <td className="py-3"><span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${riskClasses[condition.severity] || "bg-gray-100 text-gray-800"}`}>{formatAction(condition.severity) || "Unknown"}</span></td>
-                                            <td className="py-3 text-text/65">{condition.confidence == null ? "—" : `${Math.round(Number(condition.confidence) * (Number(condition.confidence) <= 1 ? 100 : 1))}%`} · {condition.recent_report_count ?? "—"} reports</td>
+                                            <td className="py-3 text-text/65">{condition.recent_report_count ?? 1} {Number(condition.recent_report_count ?? 1) === 1 ? "report" : "reports"}</td>
                                             <td className="py-3"><Link to="/admin/locations?view=hazards" className="font-bold text-primary">Review</Link></td>
                                         </tr>
                                     ))}
@@ -245,12 +264,23 @@ export default function AdminHome() {
                     )}
                 </SectionPanel>
 
-                <SectionPanel title="Pending reports" description="Recent community reports awaiting moderation." actions={<Link to="/admin/reports?status=pending" className="text-primary"><ChevronRight size={18} /></Link>}>
+                <SectionPanel title={<Link to="/admin/reports?status=pending" className="hover:text-primary focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Pending reports</Link>} description="Recent community reports awaiting moderation." actions={<Link to="/admin/reports?status=pending" aria-label="Review pending reports" className="text-xs font-bold text-primary">Review reports <ArrowUpRight size={13} className="ml-1 inline" /></Link>}>
                     <div className="space-y-3 p-5">
-                        {!reports.length ? <EmptyState message="No pending reports." /> : reports.map((report) => (
+                        {!reports.length ? (
+                            <>
+                                <EmptyState message="No pending reports." />
+                                <Link to="/admin/reports?status=pending" className="inline-flex min-h-10 items-center rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-hover">
+                                    Open community reports
+                                </Link>
+                            </>
+                        ) : reports.map((report) => (
                             <Link key={report.id} to="/admin/reports?status=pending" className="flex items-center gap-3 border-b border-gray-100 pb-3 last:border-0 last:pb-0">
                                 <span className="rounded-lg bg-primary/10 p-2 text-primary"><CloudRain size={16} /></span>
-                                <span className="min-w-0 flex-1"><span className="block truncate text-xs font-bold text-secondary">{report.type}</span><span className="block truncate text-[10px] text-text/55">{report.location || report.barangay} · {formatRelativeTime(report.createdAt)}</span></span>
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-xs font-bold text-secondary">{report.type}</span>
+                                    <span className="block truncate text-[10px] text-text/55">{report.location || report.barangay} · {formatRelativeTime(report.createdAt)}</span>
+                                    {isExpired(report) && <span className="block text-[10px] font-semibold text-text/50">Expired · awaiting review</span>}
+                                </span>
                                 <span className="shrink-0 rounded-full bg-primary/10 px-2 py-1 text-[10px] font-bold text-primary">{report.matchSummary?.distinctReporters || 1} report{(report.matchSummary?.distinctReporters || 1) === 1 ? "" : "s"}</span>
                             </Link>
                         ))}

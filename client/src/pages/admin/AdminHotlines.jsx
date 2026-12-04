@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Phone, Plus, Trash2 } from "lucide-react";
+import { Edit2, Phone, Plus, Trash2 } from "lucide-react";
 import {
     listHotlines,
     saveHotline,
@@ -12,7 +12,7 @@ import LoadingState from "../../components/admin/LoadingState";
 import AdminPageHeader from "../../components/admin/AdminPageHeader";
 import SectionPanel from "../../components/admin/SectionPanel";
 
-const emptyForm = { name: "", number: "", category: "" };
+const emptyForm = { name: "", number: "", category: "", active: true };
 
 const formFields = [
     ["name", "Agency or service"],
@@ -48,10 +48,30 @@ export default function AdminHotlines() {
         try {
             await saveHotline(form);
             setForm(emptyForm);
-            setNotice("Hotline added successfully.");
+            setNotice(form.id ? "Hotline updated." : "Hotline added successfully.");
             load();
         } catch (saveError) {
             setError(saveError.message || "Unable to save hotline.");
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    function editHotline(item) {
+        setForm({ ...item });
+        setError("");
+        setNotice("");
+    }
+
+    async function toggleActive(item) {
+        setSaving(true);
+        setError("");
+        try {
+            await saveHotline({ ...item, active: !item.active });
+            setNotice(`${item.name} ${item.active ? "deactivated" : "activated"}.`);
+            load();
+        } catch (saveError) {
+            setError(saveError.message || "Unable to update hotline status.");
         } finally {
             setSaving(false);
         }
@@ -92,8 +112,8 @@ export default function AdminHotlines() {
             {error && <ErrorState message={error} onRetry={load} />}
 
             <SectionPanel
-                title="Add a hotline"
-                description="Use a clear agency name and a number that commuters can call."
+                title={form.id ? "Edit hotline" : "Add a hotline"}
+                description="Active contacts appear on the public Emergency page and Home page."
             >
                 <form
                     onSubmit={submit}
@@ -111,12 +131,33 @@ export default function AdminHotlines() {
                             className="min-h-10 rounded-lg border border-gray-300 px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         />
                     ))}
+                    <label className="flex min-h-10 items-center gap-2 text-sm font-semibold text-text">
+                        <input
+                            type="checkbox"
+                            checked={form.active}
+                            onChange={(event) =>
+                                setForm({ ...form, active: event.target.checked })
+                            }
+                            className="h-4 w-4 accent-primary"
+                        />
+                        Active
+                    </label>
                     <button
                         disabled={saving}
                         className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-bold text-white disabled:opacity-60"
                     >
-                        <Plus size={16} /> {saving ? "Adding..." : "Add hotline"}
+                        {form.id ? <Edit2 size={16} /> : <Plus size={16} />}
+                        {saving ? "Saving..." : form.id ? "Save changes" : "Add hotline"}
                     </button>
+                    {form.id && (
+                        <button
+                            type="button"
+                            onClick={() => setForm(emptyForm)}
+                            className="min-h-10 rounded-lg border border-gray-300 px-4 text-sm font-semibold text-text"
+                        >
+                            Cancel edit
+                        </button>
+                    )}
                 </form>
             </SectionPanel>
 
@@ -128,8 +169,8 @@ export default function AdminHotlines() {
                 />
             ) : (
                 <SectionPanel
-                    title="Published contacts"
-                    description={`${items.length} contact${items.length === 1 ? "" : "s"} available in the admin directory.`}
+                    title="Directory contacts"
+                    description={`${items.filter((item) => item.active).length} of ${items.length} contacts currently appear publicly.`}
                 >
                     <div className="divide-y divide-gray-100">
                         {items.map((item) => (
@@ -151,15 +192,35 @@ export default function AdminHotlines() {
                                                 ? ` · ${item.category}`
                                                 : ""}
                                         </p>
+                                        <p className={`mt-1 text-xs font-bold ${item.active ? "text-green-700" : "text-text/50"}`}>
+                                            {item.active ? "Active · published publicly" : "Inactive · hidden publicly"}
+                                        </p>
                                     </div>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setRemove(item)}
-                                    className="inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-xs font-bold text-risk-high hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-risk-high"
-                                >
-                                    <Trash2 size={15} /> Delete
-                                </button>
+                                <div className="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => editHotline(item)}
+                                        className="inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-xs font-bold text-primary hover:bg-primary/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <Edit2 size={15} /> Edit
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={saving}
+                                        onClick={() => toggleActive(item)}
+                                        className="min-h-10 rounded-lg px-3 text-xs font-bold text-secondary hover:bg-gray-100 disabled:opacity-60"
+                                    >
+                                        {item.active ? "Deactivate" : "Activate"}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setRemove(item)}
+                                        className="inline-flex min-h-10 items-center gap-1 rounded-lg px-3 text-xs font-bold text-risk-high hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-risk-high"
+                                    >
+                                        <Trash2 size={15} /> Delete
+                                    </button>
+                                </div>
                             </div>
                         ))}
                     </div>

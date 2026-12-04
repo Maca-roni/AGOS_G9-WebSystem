@@ -1,66 +1,46 @@
 import { supabase } from "../../lib/supabaseClient";
-import { getReportMatchSummary, isExpired, reportsMatch } from "../../lib/adminRules";
+import { getReportMatchSummary, reportsMatch } from "../../lib/adminRules";
 import { getWeather } from "../weatherService";
+import { listFloodReports } from "../floodReportsService";
+import { listAlerts } from "./communicationsService";
 import { listReports } from "./reportsService";
 import { listAudit } from "./auditService";
 
-const nowIso = () => new Date().toISOString();
+const floodLevelSeverity = {
+    Evacuate: "evacuate",
+    Alert: "affected",
+    Monitor: "monitor",
+};
 
-async function loadAlerts() {
-    const { data, error } = await supabase
-        .from("alerts")
-        .select("id, title, description, severity, created_at, starts_at, expires_at")
-        .eq("status", "active")
-        .lte("starts_at", nowIso())
-        .gt("expires_at", nowIso())
-        .order("created_at", { ascending: false })
-        .limit(3);
-    if (error) throw error;
-    return data || [];
+export function filterActiveAlerts(alerts) {
+    return (alerts || [])
+        .filter((alert) => alert.status === "active")
+        .sort((first, second) => (
+            new Date(second.createdAt || second.created_at || second.startsAt || second.starts_at).getTime()
+            - new Date(first.createdAt || first.created_at || first.startsAt || first.starts_at).getTime()
+        ))
+        .slice(0, 3);
 }
 
-async function loadConditions() {
-    const expiry = nowIso();
-    const embedded = await supabase
-        .from("flood_conditions")
-        .select("*, barangays(name)")
-        .or(`expires_at.is.null,expires_at.gt.${expiry}`)
-        .order("updated_at", { ascending: false });
-
-    if (!embedded.error) return embedded.data || [];
-
-    const fallback = await supabase
-        .from("flood_conditions")
-        .select("*")
-        .or(`expires_at.is.null,expires_at.gt.${expiry}`)
-        .order("updated_at", { ascending: false });
-    if (fallback.error) throw fallback.error;
-
-    const ids = [...new Set((fallback.data || []).map((row) => row.barangay_id).filter(Boolean))];
-    if (!ids.length) return fallback.data || [];
-
-    const { data: barangays, error: barangayError } = await supabase
-        .from("barangays")
-        .select("psgc_code, name")
-        .in("psgc_code", ids);
-    if (barangayError) throw barangayError;
-
-    const names = new Map((barangays || []).map((barangay) => [barangay.psgc_code, barangay.name]));
-    return (fallback.data || []).map((row) => ({
-        ...row,
-        barangays: { name: names.get(row.barangay_id) },
+export function mapFloodConditionReports(reports) {
+    return (reports || []).map((report) => ({
+        ...report,
+        latitude: Number(report.lat),
+        longitude: Number(report.lng),
+        severity: floodLevelSeverity[report.level] || "monitor",
+        barangays: { name: report.locationName || "Unknown location" },
     }));
 }
 
 function mapPendingReports(rows) {
-    const active = (rows || []).filter(
-        (report) => report.status === "pending" && !isExpired(report),
+    const pendingReports = (rows || []).filter(
+        (report) => report.status === "pending",
     );
-    const summary = getReportMatchSummary(active);
+    const summary = getReportMatchSummary(pendingReports);
     return {
         summary,
-        reports: active.slice(0, 3).map((report) => {
-            const related = active.filter(
+        reports: pendingReports.slice(0, 3).map((report) => {
+            const related = pendingReports.filter(
                 (item) => reportsMatch(report, item),
             );
             return {
@@ -74,8 +54,8 @@ function mapPendingReports(rows) {
 export async function getOverview() {
     const results = await Promise.allSettled([
         listReports({ status: "pending" }),
-        loadAlerts(),
-        loadConditions(),
+        listAlerts(),
+        listFloodReports(),
         listAudit(),
         getWeather(),
     ]);
@@ -92,8 +72,12 @@ export async function getOverview() {
     const pending = reportsResult.status === "fulfilled"
         ? mapPendingReports(reportsResult.value)
         : { reports: [], summary: { distinctReporters: 0, conflicts: 0 } };
-    const alerts = alertsResult.status === "fulfilled" ? alertsResult.value : [];
-    const conditions = conditionsResult.status === "fulfilled" ? conditionsResult.value : [];
+    const alerts = alertsResult.status === "fulfilled"
+        ? filterActiveAlerts(alertsResult.value)
+        : [];
+    const conditions = conditionsResult.status === "fulfilled"
+        ? mapFloodConditionReports(conditionsResult.value)
+        : [];
     const activity = auditResult.status === "fulfilled" ? auditResult.value.slice(0, 5) : [];
     const sourceFailures = [
         !supabaseHealthy && "Supabase",
@@ -109,9 +93,9 @@ export async function getOverview() {
         activeAlerts: alerts.length,
         alerts,
         conditions,
-        affectedLocations: conditions.filter((condition) =>
-            ["affected", "evacuate"].includes(condition.severity),
-        ).length,
+        affectedLocations: new Set(conditions
+            .filter((condition) => ["affected", "evacuate"].includes(condition.severity))
+            .map((condition) => condition.barangays?.name || condition.id)).size,
         activities: activity,
         weather: weatherResult.status === "fulfilled" ? weatherResult.value : null,
         connectedSources: Number(supabaseHealthy) + Number(weatherHealthy),
@@ -124,7 +108,7 @@ export function subscribeToOverview(onChange) {
         .channel("admin-overview")
         .on("postgres_changes", { event: "*", schema: "public", table: "reports" }, onChange)
         .on("postgres_changes", { event: "*", schema: "public", table: "alerts" }, onChange)
-        .on("postgres_changes", { event: "*", schema: "public", table: "flood_conditions" }, onChange)
+        .on("postgres_changes", { event: "*", schema: "public", table: "flood_reports" }, onChange)
         .on("postgres_changes", { event: "*", schema: "public", table: "audit_events" }, onChange)
         .subscribe();
 

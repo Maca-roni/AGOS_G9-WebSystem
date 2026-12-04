@@ -2,18 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import {Link} from "react-router-dom";
 import ServiceCard from "../components/ServiceCard";
 import FloodMapLeaflet from "../components/FloodMapLeaflet";
-import { evacuationDestinations } from "../components/TransportationMap";
 import { Map, PhoneIncoming, ContactRound, MoveRight, NotepadText } from "lucide-react";
 import ContactUs from "./ContactUs";
 import MapImg from "../assets/visuals/map.png";
 import { defaultHomeData } from "../data/homeData";
 import { getHomeDashboard } from "../services/homeService";
 import { subscribeToPublicCommunications } from "../services/publicCommunicationsService";
+import { subscribeToPublicResourceChanges } from "../services/resourceDirectoryService";
 import {
     listFloodReports,
     subscribeToFloodReports,
 } from "../services/floodReportsService";
 import "../flood-map.css";
+import useEvacuationCenters from "../hooks/useEvacuationCenters";
 
 let cachedHomeData = null;
 
@@ -47,6 +48,7 @@ function MiniStat({ label, value, note }) {
 }
 
 function Home() {
+    const { centers: evacuationCenters, error: centersError } = useEvacuationCenters();
     const [homeData, setHomeData] = useState(
         cachedHomeData ?? defaultHomeData,
     );
@@ -150,6 +152,9 @@ function Home() {
 
         loadDashboard();
         const unsubscribe = subscribeToPublicCommunications(loadDashboard);
+        const unsubscribeResources = subscribeToPublicResourceChanges(loadDashboard, {
+            evacuationCenters: false,
+        });
         const refreshTimer = window.setInterval(
             loadDashboard,
             10 * 60 * 1000,
@@ -158,6 +163,7 @@ function Home() {
         return () => {
             isMounted = false;
             unsubscribe();
+            unsubscribeResources();
             window.clearInterval(refreshTimer);
         };
     }, []);
@@ -184,7 +190,7 @@ function Home() {
         };
     }, []);
 
-    const { weather, floodStatus } = homeData;
+    const { weather, floodStatus, hotlineDirectoryError } = homeData;
 
     const floodPill =
         floodPillStyles[String(floodStatus.risk).toLowerCase()] ??
@@ -213,7 +219,7 @@ function Home() {
                     <FloodMapLeaflet
                         preview
                         weatherData={noWeatherData}
-                        facilityData={evacuationDestinations}
+                        facilityData={evacuationCenters}
                         floodReports={floodReports}
                         previewLocation={previewLocation}
                     />
@@ -263,6 +269,11 @@ function Home() {
                         <MoveRight size={18} aria-hidden="true" />
                     </Link> 
                 </div>
+                {(centersError || hotlineDirectoryError) && (
+                    <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                        {centersError || hotlineDirectoryError}
+                    </p>
+                )}
             </section>
 
             {/* Conditions strip */}

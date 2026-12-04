@@ -94,7 +94,7 @@ export async function listReports(filters = {}) {
         .map(mapReport)
         .filter((report) => !filters.risk || report.risk === filters.risk)
         .filter((report) => {
-            if (filters.status === "pending") return report.status === "pending" && !isExpired(report);
+            if (filters.status === "pending") return report.status === "pending";
             if (filters.status === "expired") return isExpired(report);
             return !filters.status || report.status === filters.status;
         });
@@ -213,7 +213,7 @@ export function subscribeToReports(onChange) {
 export function aggregateReports(items = []) {
     return {
         total: items.length,
-        pending: items.filter((report) => report.status === "pending" && !isExpired(report)).length,
+        pending: items.filter((report) => report.status === "pending").length,
         verified: items.filter((report) => report.status === "verified").length,
         rejected: items.filter((report) => report.status === "rejected").length,
         expired: items.filter((report) => isExpired(report)).length,

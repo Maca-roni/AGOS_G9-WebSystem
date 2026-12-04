@@ -1,5 +1,5 @@
 import { mockHomeData } from "../data/homeData";
-import { supabase } from "../lib/supabaseClient";
+import { listActiveHotlines } from "./resourceDirectoryService";
 import {
     listPublicCommunications,
     subscribeToPublicCommunications,
@@ -26,15 +26,8 @@ const mapHotlineNumbers = (hotline) => {
 };
 
 const getHotlines = async () => {
-    const { data, error } = await supabase
-        .from("hotlines")
-        .select("*")
-        .eq("active", true)
-        .order("name");
-
-    if (error) throw error;
-
-    return (data || []).map((hotline) => ({
+    const hotlines = await listActiveHotlines();
+    return hotlines.map((hotline) => ({
         id: hotline.id,
         name: hotline.name,
         numbers: mapHotlineNumbers(hotline),
@@ -67,6 +60,10 @@ const getHomeDashboard = async () => {
             ? communicationsResult.value.alerts[0]
             : null;
 
+    if (hotlinesResult.status === "rejected") {
+        console.error("Unable to load public hotline directory.", hotlinesResult.reason);
+    }
+
     const floodRisk =
         floodWeatherResult.status === "fulfilled"
             ? getFloodRiskLevel(floodWeatherResult.value)
@@ -82,6 +79,10 @@ const getHomeDashboard = async () => {
             hotlinesResult.status === "fulfilled"
                 ? hotlinesResult.value
                 : [],
+        hotlineDirectoryError:
+            hotlinesResult.status === "rejected"
+                ? "Emergency hotline data is unavailable."
+                : "",
         floodStatus:
             floodRisk
                 ? {

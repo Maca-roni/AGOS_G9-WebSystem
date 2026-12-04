@@ -4,14 +4,6 @@ export const locations = [
   { id: "LOC-002", name: "Brgy. Sta. Rita", risk: "affected", reports: 8, updatedAt: ago(18), source: "DRRMO field report", confidence: 91, why: "Multiple reports indicate road flooding.", override: null },
   { id: "LOC-003", name: "Brgy. Alangilan", risk: "safe", reports: 3, updatedAt: ago(40), source: "Community reports", confidence: 68, why: "Routes remain passable.", override: null },
 ];
-export const hotlines = [
-  { id: "HOT-001", name: "Batangas City DRRMO", number: "(043) 723-4248", category: "Emergency", active: true },
-  { id: "HOT-002", name: "Philippine Red Cross", number: "143", category: "Rescue", active: true },
-];
-export const evacuationCenters = [
-  { id: "EVC-001", name: "Batangas City Sports Complex", address: "Pallocan West", capacity: 500, occupied: 120, status: "open" },
-  { id: "EVC-002", name: "Alangilan Elementary School", address: "Alangilan", capacity: 250, occupied: 0, status: "closed" },
-];
 export const auditLog = [];
 
 export const alerts = [

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import FloodMapLeaflet from "../components/FloodMapLeaflet";
 import StatCard from "../components/StatCard";
-import { evacuationDestinations } from "../components/TransportationMap";
+import useEvacuationCenters from "../hooks/useEvacuationCenters";
 import {
     listFloodReports,
     subscribeToFloodReports,
@@ -25,6 +25,7 @@ function getTimePht(date) {
 }
 
 function FloodMap() {
+    const { centers: evacuationCenters, error: centersError } = useEvacuationCenters();
     const [weather, setWeather] = useState(null);
     const [weatherLoading, setWeatherLoading] = useState(true);
     const [weatherError, setWeatherError] = useState("");
@@ -153,7 +154,7 @@ function FloodMap() {
                     <div className="h-[58dvh] min-h-[16rem] shrink-0 lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
                         <FloodMapLeaflet
                             weatherData={weather ? [weather] : []}
-                            facilityData={evacuationDestinations}
+                            facilityData={evacuationCenters}
                             floodReports={floodReports}
                             onSatelliteDateChange={setSatelliteDate}
                             onNoahVisibilityChange={setNoahVisible}
@@ -194,6 +195,7 @@ function FloodMap() {
                     </article>
                     {reportsLoaded && !floodReports.length && <p className="flood-empty-state text-xs py-1.5 px-2.5">No active flood reports</p>}
                     {reportsError && <p className="flood-weather-error text-xs">{reportsError}</p>}
+                    {centersError && <p role="alert" className="flood-weather-error text-xs">{centersError}</p>}
                     <article className="flood-weather-card">
                         <div className="flood-weather-heading">
                             <h2 className="text-sm font-bold">Live weather</h2>

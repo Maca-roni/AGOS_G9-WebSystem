@@ -94,6 +94,34 @@ function createReportPopup(report) {
     return root;
 }
 
+function createFacilityPopup(facility) {
+    const root = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = facility.name;
+    root.appendChild(title);
+
+    if (facility.address) addPopupField(root, "Address", facility.address);
+    if (facility.status) {
+        const isFull = Number.isFinite(facility.capacity)
+            && Number.isFinite(facility.occupied)
+            && facility.capacity > 0
+            && facility.occupied >= facility.capacity;
+        const status = isFull ? "Full" : facility.status;
+        const capacityUnknown = !Number.isFinite(facility.capacity)
+            || !Number.isFinite(facility.occupied);
+        addPopupField(
+            root,
+            "Status",
+            capacityUnknown ? `${status} · capacity not reported` : status,
+        );
+    }
+    if (Number.isFinite(facility.capacity) && Number.isFinite(facility.occupied)) {
+        addPopupField(root, "Occupancy", `${facility.occupied} / ${facility.capacity}`);
+    }
+
+    return root;
+}
+
 function formatPht(value) {
     return new Intl.DateTimeFormat("en-PH", {
         dateStyle: "medium",
@@ -551,16 +579,6 @@ function FloodMapLeaflet({
         const radarInterval = preview
             ? null
             : window.setInterval(refreshRadar, 10 * 60 * 1000);
-        const facilityIcon = L.divIcon({
-            className: "flood-facility-marker",
-            html: "<span>⌂</span>",
-            iconSize: [28, 28],
-            iconAnchor: [14, 14],
-        });
-        facilityMarkers.current = facilityData.map((facility) => L.marker(facility.position, { icon: facilityIcon })
-            .addTo(map)
-            .bindPopup(`${facility.name}<br>${facility.type}`));
-
         async function loadGfm() {
             if (preview) return;
             try {
@@ -646,7 +664,28 @@ function FloodMapLeaflet({
             reportCircles.current.forEach((circle) => circle.remove());
             map.remove();
         };
-    }, [facilityData, onNoahVisibilityChange, onSatelliteDateChange, preview]);
+    }, [onNoahVisibilityChange, onSatelliteDateChange, preview]);
+
+    useEffect(() => {
+        const map = mapInstance.current;
+        if (!map) return;
+
+        const facilityIcon = L.divIcon({
+            className: "flood-facility-marker",
+            html: "<span>⌂</span>",
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+        });
+        facilityMarkers.current.forEach((marker) => marker.remove());
+        facilityMarkers.current = facilityData.map((facility) => L.marker(facility.position, { icon: facilityIcon })
+            .addTo(map)
+            .bindPopup(createFacilityPopup(facility)));
+
+        return () => {
+            facilityMarkers.current.forEach((marker) => marker.remove());
+            facilityMarkers.current = [];
+        };
+    }, [facilityData]);
 
     useEffect(() => {
         const map = mapInstance.current;
