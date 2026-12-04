@@ -30,6 +30,9 @@ export function loadConfig(env = process.env) {
         supabaseUrl: env.SUPABASE_URL?.trim().replace(/\/$/, ""),
         supabaseKey: (env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || env.SUPABASE_SERVICE_ROLE_KEY)?.trim(),
         supabaseServiceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+        vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim(),
+        vapidPrivateKey: env.VAPID_PRIVATE_KEY?.trim(),
+        vapidSubject: env.VAPID_SUBJECT?.trim(),
         floodRasterIntervalMs: positiveNumber(env.FLOOD_RASTER_INTERVAL_MS, 30 * 60 * 1000),
         floodRasterCellSize: positiveNumber(env.FLOOD_RASTER_CELL_SIZE, 0.0005),
     };

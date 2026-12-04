@@ -83,6 +83,7 @@ function Transportation() {
                     onRouteStatusChange={setRouteStatus}
                     localRoutes={effectiveRoutes}
                     requestedLocalRouteId={selectedLocalRouteId}
+                    highlightedDestinationId={routeStatus.recommendedDestination?.id}
                 />
                 <div className="transport-legend">
                     <span><i className="transport-dot suspended" />Suspended</span>
@@ -157,6 +158,73 @@ function Transportation() {
                                 "No flood reports along this route."
                             )}
                         </div>
+                        {(routeStatus.canReroute
+                            || routeStatus.isDetour
+                            || routeStatus.detourMessage
+                            || routeStatus.warning) && (
+                            <div className="transport-detour-controls">
+                                {routeStatus.canReroute && (
+                                    <button
+                                        type="button"
+                                        className="transport-detour-button"
+                                        onClick={routeStatus.onReroute}
+                                        disabled={routeStatus.detourLoading}
+                                    >
+                                        {routeStatus.detourLoading
+                                            ? "Finding a safer route..."
+                                            : "Re-route around hazard"}
+                                    </button>
+                                )}
+                                {routeStatus.isDetour && (
+                                    <>
+                                        <p className="transport-detour-cost">
+                                            Detour cost: {routeStatus.detourCost}
+                                        </p>
+                                        <button
+                                            type="button"
+                                            className="transport-detour-link"
+                                            onClick={routeStatus.onToggleOriginalRoute}
+                                        >
+                                            {routeStatus.showOriginalRoute
+                                                ? "Hide original route"
+                                                : "Show original route"}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="transport-detour-link"
+                                            onClick={routeStatus.onRestoreRoute}
+                                        >
+                                            Back to original route
+                                        </button>
+                                    </>
+                                )}
+                                {routeStatus.detourMessage && (
+                                    <p
+                                        className="transport-detour-message"
+                                        role={routeStatus.detourLoading ? "status" : "alert"}
+                                    >
+                                        {routeStatus.detourMessage}
+                                    </p>
+                                )}
+                                {routeStatus.warning && (
+                                    <p className="transport-detour-warning" role="status">
+                                        {routeStatus.warning}
+                                    </p>
+                                )}
+                                {routeStatus.recommendedDestination && (
+                                    <button
+                                        type="button"
+                                        className="transport-detour-link"
+                                        onClick={() => setSelectedDestinationId(routeStatus.recommendedDestination.id)}
+                                    >
+                                        Choose unaffected center: {routeStatus.recommendedDestination.name}
+                                    </button>
+                                )}
+                                <p className="transport-detour-note">
+                                    Detour only avoids reported hazards. Flooding that hasn&apos;t been reported may not be shown.
+                                </p>
+                            </div>
+                        )}
                     </div>
                 </article>
             </section>

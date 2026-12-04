@@ -217,7 +217,7 @@ function Home() {
                         floodReports={floodReports}
                         previewLocation={previewLocation}
                     />
-                    <div className="absolute left-3 top-3 z-[650] flex flex-wrap items-center gap-2">
+                    <div className="absolute left-3 top-[10rem] z-[650] flex flex-wrap items-center gap-2">
                         <button
                             type="button"
                             onClick={requestPreviewLocation}

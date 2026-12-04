@@ -1,0 +1,17 @@
+{
+    "name": "AGOS",
+    "short_name": "AGOS",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#ffffff",
+    "theme_color": "#155e63",
+    "icons": [
+        {
+            "src": "/agos-push-icon.png",
+            "sizes": "2000x2000",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ]
+}

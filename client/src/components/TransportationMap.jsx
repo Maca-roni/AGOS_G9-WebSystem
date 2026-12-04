@@ -2,6 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { LocateFixed } from "lucide-react";
+import { useUserLocation } from "../contexts/LocationContext";
+import {
+    distanceBetweenMeters,
+    findAvoidingRoute,
+    findNearestSafeDestination,
+    isPointInsideReport,
+    isReportOnRoute,
+    ROUTE_AVOIDANCE_BUFFER_METERS,
+} from "../lib/routeAvoidance";
 
 export const evacuationDestinations = [
     { id: "sports-coliseum", name: "Batangas City Sports Coliseum", type: "Evacuation center", position: [13.7569, 121.0583] },
@@ -15,6 +24,13 @@ const destinationIcon = L.divIcon({
     html: '<span style="display:grid;place-items:center;width:28px;height:28px;border:3px solid white;border-radius:999px;background:#2e9eac;color:white;font-size:16px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.35)">⌂</span>',
     iconSize: [28, 28],
     iconAnchor: [14, 14],
+});
+
+const recommendedDestinationIcon = L.divIcon({
+    className: "transport-destination-marker transport-destination-marker-recommended",
+    html: '<span style="display:grid;place-items:center;width:32px;height:32px;border:3px solid white;border-radius:999px;background:#16a34a;color:white;font-size:17px;font-weight:700;box-shadow:0 0 0 3px #16a34a,0 2px 6px rgba(0,0,0,.35)">⌂</span>',
+    iconSize: [32, 32],
+    iconAnchor: [16, 16],
 });
 
 function formatPht(value) {
@@ -149,44 +165,14 @@ function createFloodReportPopup(report) {
     return root;
 }
 
-function distanceBetweenMeters(first, second) {
-    const earthRadius = 6371000;
-    const toRadians = (degrees) => degrees * Math.PI / 180;
-    const latitudeDelta = toRadians(second[0] - first[0]);
-    const longitudeDelta = toRadians(second[1] - first[1]);
-    const latitude = toRadians((first[0] + second[0]) / 2);
-    return Math.sqrt(latitudeDelta ** 2 + (Math.cos(latitude) * longitudeDelta) ** 2) * earthRadius;
+function reportKey(report) {
+    return report.id ?? `${report.lat},${report.lng},${report.radiusMeters},${report.level}`;
 }
 
-function isReportOnRoute(route, report) {
-    const coordinates = route?.geometry?.coordinates || [];
-    const point = [Number(report.lat), Number(report.lng)];
-    if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) return false;
-    return coordinates.some((coordinate, index) => {
-        const current = [coordinate[1], coordinate[0]];
-        if (distanceBetweenMeters(current, point) <= Number(report.radiusMeters)) return true;
-        const nextCoordinate = coordinates[index + 1];
-        if (!nextCoordinate) return false;
-        const next = [nextCoordinate[1], nextCoordinate[0]];
-        const segmentLength = distanceBetweenMeters(current, next);
-        if (!segmentLength) return false;
-        const ratio = Math.max(0, Math.min(1, (
-            (point[0] - current[0]) * (next[0] - current[0]) +
-            (point[1] - current[1]) * (next[1] - current[1])
-        ) / (
-            (next[0] - current[0]) ** 2 + (next[1] - current[1]) ** 2
-        )));
-        const closest = [
-            current[0] + ratio * (next[0] - current[0]),
-            current[1] + ratio * (next[1] - current[1]),
-        ];
-        return distanceBetweenMeters(closest, point) <= Number(report.radiusMeters);
-    });
-}
-
-function getRouteStatus(route, floodReports) {
+function getRouteStatus(route, floodReports, ignoredReports = []) {
+    const ignoredReportKeys = new Set(ignoredReports.map(reportKey));
     const intersectingReports = floodReports
-        .filter((report) => isReportOnRoute(route, report))
+        .filter((report) => !ignoredReportKeys.has(reportKey(report)) && isReportOnRoute(route, report))
         .sort((first, second) => {
             const severity = { Evacuate: 2, Alert: 1, Monitor: 1 };
             return (severity[second.level] || 0) - (severity[first.level] || 0)
@@ -197,13 +183,17 @@ function getRouteStatus(route, floodReports) {
         return {
             status: "Safe",
             duration: route?.duration ?? null,
+            distance: route?.distance ?? null,
             report: null,
+            reports: [],
         };
     }
     return {
         status: worst.level === "Evacuate" ? "Suspended" : "Affected",
         duration: route.duration,
+        distance: route.distance,
         report: worst,
+        reports: intersectingReports,
     };
 }
 
@@ -215,17 +205,25 @@ function TransportationMap({
     onRouteStatusChange,
     localRoutes = [],
     requestedLocalRouteId,
+    highlightedDestinationId,
 }) {
+    const {
+        coords,
+        status: userLocationStatus,
+        requestLocation,
+    } = useUserLocation();
     const mapElement = useRef(null);
     const mapInstance = useRef(null);
     const locationMarker = useRef(null);
     const accuracyCircle = useRef(null);
     const routeLine = useRef(null);
+    const originalRouteLine = useRef(null);
     const destinationMarkers = useRef(new Map());
     const userPosition = useRef(null);
     const selectedDestination = useRef(null);
     const routeRequestId = useRef(0);
     const routeAbortController = useRef(null);
+    const detourAbortController = useRef(null);
     const routeData = useRef(new Map());
     const floodReportsRef = useRef(floodReports);
     const floodReportCircles = useRef([]);
@@ -233,6 +231,18 @@ function TransportationMap({
     const locationUpdateTimer = useRef(null);
     const lastRoutedPosition = useRef(null);
     const isFirstFix = useRef(true);
+    const baseRoute = useRef(null);
+    const displayedRoute = useRef(null);
+    const detourInfo = useRef({
+        isDetour: false,
+        detourLoading: false,
+        detourMessage: "",
+        warning: "",
+        detourCost: "",
+        showOriginalRoute: false,
+        recommendedDestination: null,
+        ignoredReports: [],
+    });
     const [locationStatus, setLocationStatus] = useState("");
 
     useEffect(() => {
@@ -266,17 +276,263 @@ function TransportationMap({
     function clearRoute() {
         routeLine.current?.remove();
         routeLine.current = null;
+        displayedRoute.current = null;
+    }
+
+    function clearOriginalRoute() {
+        originalRouteLine.current?.remove();
+        originalRouteLine.current = null;
     }
 
     function drawRoute(route) {
         clearRoute();
         const positions = route.geometry.coordinates.map(([routeLongitude, routeLatitude]) => [routeLatitude, routeLongitude]);
         routeLine.current = L.polyline(positions, { color: "#1d4ed8", weight: 5, opacity: 0.9 }).addTo(mapInstance.current);
+        displayedRoute.current = route;
         mapInstance.current.fitBounds(routeLine.current.getBounds(), { padding: [40, 40] });
     }
 
     function updateRouteStatus(route) {
-        onRouteStatusChange?.(getRouteStatus(route, floodReportsRef.current));
+        const status = getRouteStatus(
+            route,
+            floodReportsRef.current,
+            detourInfo.current.ignoredReports,
+        );
+        onRouteStatusChange?.({
+            ...status,
+            ...detourInfo.current,
+            canReroute: !detourInfo.current.isDetour
+                && ["Affected", "Suspended"].includes(status.status)
+                && Boolean(route),
+            onReroute: rerouteAroundHazards,
+            onRestoreRoute: restoreOriginalRoute,
+            onToggleOriginalRoute: toggleOriginalRoute,
+        });
+    }
+
+    function resetDetour(route = null) {
+        detourAbortController.current?.abort();
+        detourAbortController.current = null;
+        clearOriginalRoute();
+        detourInfo.current = {
+            isDetour: false,
+            detourLoading: false,
+            detourMessage: "",
+            warning: "",
+            detourCost: "",
+            showOriginalRoute: false,
+            recommendedDestination: null,
+            ignoredReports: [],
+        };
+        baseRoute.current = route;
+        if (route) drawRoute(route);
+        else clearRoute();
+        updateRouteStatus(route);
+    }
+
+    function setOriginalRouteVisibility(visible) {
+        if (visible && !originalRouteLine.current && baseRoute.current) {
+            const positions = baseRoute.current.geometry.coordinates
+                .map(([longitude, latitude]) => [latitude, longitude]);
+            originalRouteLine.current = L.polyline(positions, {
+                color: "#64748b",
+                weight: 3,
+                opacity: 0.85,
+                dashArray: "6 8",
+            }).addTo(mapInstance.current);
+            routeLine.current?.bringToFront();
+        } else if (!visible) {
+            clearOriginalRoute();
+        }
+
+        if (visible && originalRouteLine.current && routeLine.current) {
+            mapInstance.current.fitBounds(
+                routeLine.current.getBounds().extend(originalRouteLine.current.getBounds()),
+                { padding: [40, 40] },
+            );
+        } else if (routeLine.current) {
+            mapInstance.current.fitBounds(routeLine.current.getBounds(), { padding: [40, 40] });
+        }
+    }
+
+    function toggleOriginalRoute() {
+        const visible = !detourInfo.current.showOriginalRoute;
+        setOriginalRouteVisibility(visible);
+        detourInfo.current = { ...detourInfo.current, showOriginalRoute: visible };
+        updateRouteStatus(displayedRoute.current);
+    }
+
+    function restoreOriginalRoute() {
+        const route = baseRoute.current;
+        if (!route) return;
+        detourAbortController.current?.abort();
+        detourAbortController.current = null;
+        detourInfo.current = {
+            isDetour: false,
+            detourLoading: false,
+            detourMessage: "",
+            warning: "",
+            detourCost: "",
+            showOriginalRoute: false,
+            recommendedDestination: null,
+            ignoredReports: [],
+        };
+        clearOriginalRoute();
+        drawRoute(route);
+        updateRouteStatus(route);
+    }
+
+    function formatDetourCost(originalRoute, detourRoute) {
+        const durationChange = Math.round((detourRoute.duration - originalRoute.duration) / 60);
+        const distanceChange = (detourRoute.distance - originalRoute.distance) / 1000;
+        const formatChange = (value, digits = 0) => {
+            const sign = value >= 0 ? "+" : "-";
+            return `${sign}${Math.abs(value).toFixed(digits)}`;
+        };
+        return `${formatChange(durationChange)} min · ${formatChange(distanceChange, 1)} km`;
+    }
+
+    function getDetourMessage(result, destination) {
+        if (result.kind === "destination-inside") {
+            const recommendedDestination = findNearestSafeDestination(
+                evacuationDestinations,
+                userPosition.current,
+                floodReportsRef.current,
+                ROUTE_AVOIDANCE_BUFFER_METERS,
+            );
+            detourInfo.current = {
+                ...detourInfo.current,
+                detourLoading: false,
+                detourMessage: `The destination, ${destination.name}, is inside or too close to a reported hazard. Choose an unaffected evacuation center.`,
+                recommendedDestination,
+                ignoredReports: result.originInsideReports,
+                warning: result.originInsideReports.length
+                    ? "You are currently inside an affected area."
+                    : "",
+            };
+            updateRouteStatus(baseRoute.current);
+            return true;
+        }
+        return false;
+    }
+
+    async function rerouteAroundHazards() {
+        if (detourInfo.current.detourLoading || detourInfo.current.isDetour) return;
+        const originalRoute = baseRoute.current;
+        const destination = evacuationDestinations.find(
+            (item) => item.id === selectedDestination.current,
+        );
+        const origin = userPosition.current;
+        if (!originalRoute || !destination || !origin) {
+            detourInfo.current = {
+                ...detourInfo.current,
+                detourMessage: "Unable to calculate a detour without a current route and location.",
+            };
+            updateRouteStatus(originalRoute);
+            return;
+        }
+
+        const startInsideReports = floodReportsRef.current.filter(
+            (report) => isPointInsideReport(origin, report),
+        );
+        const destinationInsideReports = floodReportsRef.current.filter(
+            (report) => isPointInsideReport(
+                destination.position,
+                report,
+                ROUTE_AVOIDANCE_BUFFER_METERS,
+            ),
+        );
+        if (destinationInsideReports.length) {
+            const recommendedDestination = findNearestSafeDestination(
+                evacuationDestinations,
+                origin,
+                floodReportsRef.current,
+                ROUTE_AVOIDANCE_BUFFER_METERS,
+            );
+            detourInfo.current = {
+                ...detourInfo.current,
+                detourLoading: false,
+                detourMessage: `The destination, ${destination.name}, is inside or too close to a reported hazard. Choose an unaffected evacuation center.`,
+                recommendedDestination,
+                ignoredReports: startInsideReports,
+                warning: startInsideReports.length
+                    ? "You are currently inside an affected area."
+                    : "",
+            };
+            updateRouteStatus(originalRoute);
+            return;
+        }
+
+        detourAbortController.current?.abort();
+        const controller = new AbortController();
+        detourAbortController.current = controller;
+        detourInfo.current = {
+            ...detourInfo.current,
+            detourLoading: true,
+            detourMessage: "",
+            warning: startInsideReports.length ? "You are currently inside an affected area." : "",
+            recommendedDestination: null,
+        };
+        updateRouteStatus(displayedRoute.current || originalRoute);
+
+        try {
+            const result = await findAvoidingRoute({
+                origin,
+                destination: destination.position,
+                route: originalRoute,
+                reports: floodReportsRef.current,
+                signal: controller.signal,
+            });
+            if (controller.signal.aborted || selectedDestination.current !== destination.id) return;
+            if (getDetourMessage(result, destination)) return;
+
+            if (result.kind === "no-blocking-hazards") {
+                detourInfo.current = {
+                    ...detourInfo.current,
+                    detourLoading: false,
+                    detourMessage: "",
+                    warning: result.originInsideReports.length
+                        ? "You are currently inside an affected area."
+                        : "",
+                    ignoredReports: result.originInsideReports,
+                };
+                updateRouteStatus(originalRoute);
+                return;
+            }
+
+            if (result.kind !== "success" || !result.route) {
+                detourInfo.current = {
+                    ...detourInfo.current,
+                    detourLoading: false,
+                    detourMessage: "No route found that avoids the affected area. Please proceed with caution or choose another evacuation center.",
+                    ignoredReports: result.originInsideReports,
+                };
+                updateRouteStatus(originalRoute);
+                return;
+            }
+
+            detourInfo.current = {
+                ...detourInfo.current,
+                isDetour: true,
+                detourLoading: false,
+                detourMessage: "",
+                detourCost: formatDetourCost(originalRoute, result.route),
+                showOriginalRoute: false,
+                ignoredReports: result.originInsideReports,
+            };
+            drawRoute(result.route);
+            updateRouteStatus(result.route);
+        } catch (error) {
+            if (error.name === "AbortError") return;
+            console.error("Unable to calculate a hazard-avoiding route.", error);
+            detourInfo.current = {
+                ...detourInfo.current,
+                detourLoading: false,
+                detourMessage: error.message || "Unable to calculate a detour. Please try again.",
+                ignoredReports: startInsideReports,
+            };
+            updateRouteStatus(originalRoute);
+        }
     }
 
     function isCurrentRouteRequest(requestId) {
@@ -324,8 +580,7 @@ function TransportationMap({
                 : sortedDestinations.find((d) => d.routeDuration !== null) || sortedDestinations[0];
 
             if (!selected) {
-                clearRoute();
-                onRouteStatusChange?.({ status: "Safe", duration: null, report: null });
+                resetDetour();
                 return;
             }
 
@@ -337,6 +592,7 @@ function TransportationMap({
 
             const hasMoved = !lastRoutedPosition.current || distanceBetweenMeters(lastRoutedPosition.current, position) >= 30;
             if (hasMoved) {
+                resetDetour();
                 routeData.current.clear();
             }
 
@@ -347,6 +603,7 @@ function TransportationMap({
                 routeData.current.set(selected.id, selectedRoute);
             }
 
+            baseRoute.current = selectedRoute;
             drawRoute(selectedRoute);
             updateRouteStatus(selectedRoute);
             lastRoutedPosition.current = position;
@@ -358,6 +615,7 @@ function TransportationMap({
     }
 
     function selectDestination(destination) {
+        if (selectedDestination.current !== destination.id) resetDetour();
         selectedDestination.current = destination.id;
         onDestinationSelected(destination.id);
         destinationMarkers.current.get(destination.id)?.openPopup();
@@ -379,39 +637,38 @@ function TransportationMap({
         }, 5000);
     }
 
+    function applyUserLocation(userCoords) {
+        const map = mapInstance.current;
+        if (!map) return;
+
+        const position = [userCoords.latitude, userCoords.longitude];
+        userPosition.current = position;
+        locationMarker.current?.remove();
+        accuracyCircle.current?.remove();
+        locationMarker.current = L.circleMarker(position, { radius: 8, color: "#fff", weight: 3, fillColor: "#1687d9", fillOpacity: 1 }).addTo(map);
+        accuracyCircle.current = L.circle(position, { radius: userCoords.accuracy, color: "#1687d9", fillColor: "#1687d9", fillOpacity: 0.15, weight: 1 }).addTo(map);
+        map.setView(position, Math.max(map.getZoom(), 12));
+        setLocationStatus("Location found.");
+
+        const straightSorted = evacuationDestinations
+            .map((destination) => ({
+                ...destination,
+                routeDistance: distanceBetweenMeters(position, destination.position),
+                routeDuration: null,
+            }))
+            .sort((first, second) => (first.routeDistance ?? 0) - (second.routeDistance ?? 0));
+        onDestinationsSorted?.(straightSorted);
+
+        scheduleRouteRefresh(position);
+    }
+
     function locateUser() {
-        if (!navigator.geolocation) {
-            setLocationStatus("Location is not supported by this browser.");
+        if (coords) {
+            applyUserLocation(coords);
             return;
         }
         setLocationStatus("Finding your location...");
-        navigator.geolocation.getCurrentPosition(
-            ({ coords }) => {
-                const map = mapInstance.current;
-                if (!map) return;
-                const position = [coords.latitude, coords.longitude];
-                userPosition.current = position;
-                locationMarker.current?.remove();
-                accuracyCircle.current?.remove();
-                locationMarker.current = L.circleMarker(position, { radius: 8, color: "#fff", weight: 3, fillColor: "#1687d9", fillOpacity: 1 }).addTo(map);
-                accuracyCircle.current = L.circle(position, { radius: coords.accuracy, color: "#1687d9", fillColor: "#1687d9", fillOpacity: 0.15, weight: 1 }).addTo(map);
-                map.setView(position, Math.max(map.getZoom(), 12));
-                setLocationStatus("Location found.");
-
-                const straightSorted = evacuationDestinations
-                    .map((destination) => ({
-                        ...destination,
-                        routeDistance: distanceBetweenMeters(position, destination.position),
-                        routeDuration: null,
-                    }))
-                    .sort((first, second) => (first.routeDistance ?? 0) - (second.routeDistance ?? 0));
-                onDestinationsSorted?.(straightSorted);
-
-                scheduleRouteRefresh(position);
-            },
-            (error) => setLocationStatus(error.code === error.PERMISSION_DENIED ? "Location permission was denied." : "Your location is currently unavailable."),
-            { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
-        );
+        requestLocation();
     }
 
     useEffect(() => {
@@ -421,6 +678,16 @@ function TransportationMap({
         }
         const map = L.map(mapElement.current, { center: [13.772, 121.06], zoom: 14, zoomControl: false });
         mapInstance.current = map;
+        let resizeFrame = null;
+        const invalidateMapSize = () => {
+            if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
+            resizeFrame = window.requestAnimationFrame(() => {
+                resizeFrame = null;
+                map.invalidateSize({ pan: false });
+            });
+        };
+        const resizeObserver = new ResizeObserver(invalidateMapSize);
+        resizeObserver.observe(mapElement.current);
         L.control.zoom({ position: "bottomright" }).addTo(map);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
         evacuationDestinations.forEach((destination) => {
@@ -433,14 +700,17 @@ function TransportationMap({
                 });
             destinationMarkers.current.set(destination.id, marker);
         });
-        requestAnimationFrame(() => map.invalidateSize());
-        locateUser();
+        invalidateMapSize();
         return () => {
+            resizeObserver.disconnect();
+            if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
             locationMarker.current?.remove();
             accuracyCircle.current?.remove();
             window.clearTimeout(locationUpdateTimer.current);
             routeAbortController.current?.abort();
+            detourAbortController.current?.abort();
             clearRoute();
+            clearOriginalRoute();
             floodReportCircles.current.forEach((circle) => circle.remove());
             floodReportCircles.current = [];
             localRouteLayers.current.forEach((layer) => layer.remove());
@@ -451,14 +721,37 @@ function TransportationMap({
     }, []);
 
     useEffect(() => {
+        destinationMarkers.current.forEach((marker, destinationId) => {
+            const isRecommended = destinationId === highlightedDestinationId;
+            marker.setIcon(isRecommended ? recommendedDestinationIcon : destinationIcon);
+            marker.setZIndexOffset(isRecommended ? 1000 : 0);
+        });
+    }, [highlightedDestinationId]);
+
+    useEffect(() => {
+        if (coords) {
+            applyUserLocation(coords);
+        } else if (userLocationStatus === "requesting") {
+            setLocationStatus("Finding your location...");
+        } else if (userLocationStatus === "denied") {
+            setLocationStatus("Location permission was denied.");
+        } else if (userLocationStatus === "unavailable") {
+            setLocationStatus("Your location is currently unavailable.");
+        }
+    }, [coords, userLocationStatus]);
+
+    useEffect(() => {
         if (!requestedDestinationId) return;
         const destination = evacuationDestinations.find((item) => item.id === requestedDestinationId);
         if (destination && selectedDestination.current !== destination.id) selectDestination(destination);
     }, [requestedDestinationId]);
 
+    // Report updates reset detours using the latest route refs without retriggering on render callbacks.
     useEffect(() => {
         const selectedRoute = selectedDestination.current && routeData.current.get(selectedDestination.current);
-        if (selectedRoute) updateRouteStatus(selectedRoute);
+        resetDetour(selectedRoute || null);
+        // This effect intentionally runs only when reports change.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [floodReports]);
 
     useEffect(() => {
@@ -503,8 +796,8 @@ function TransportationMap({
     return (
         <div className="relative h-full min-h-0 shadow-elevated">
             <div ref={mapElement} className="transport-map" aria-label="Interactive Batangas transportation map" />
-            <button type="button" onClick={locateUser} className="transport-location-button" disabled={locationStatus === "Finding your location..."}>
-                <LocateFixed size={15} /> {locationStatus === "Finding your location..." ? "Locating..." : "My location"}
+            <button type="button" onClick={locateUser} className="transport-location-button" disabled={locationStatus === "Finding your location..." || userLocationStatus === "requesting"}>
+                <LocateFixed size={15} /> {locationStatus === "Finding your location..." || userLocationStatus === "requesting" ? "Locating..." : "My location"}
             </button>
         </div>
     );

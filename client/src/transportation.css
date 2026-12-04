@@ -1,11 +1,12 @@
 .transportation-page {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 22rem;
-    gap: 1rem;
+    gap: 0.75rem;
     max-width: 1600px;
     margin: 0 auto;
-    height: calc(100dvh - 5rem);
-    padding: 0.75rem;
+    height: 100%;
+    min-height: 0;
+    padding: 0.5rem;
     overflow: hidden;
     box-sizing: border-box;
 }
@@ -371,17 +372,72 @@
     font-size: 0.85rem;
 }
 
-@media (max-width: 800px) {
+.transport-detour-controls {
+    display: grid;
+    gap: 0.35rem;
+    margin-top: 0.6rem;
+}
+
+.transport-detour-button {
+    width: 100%;
+    border: 0;
+    border-radius: 0.35rem;
+    background: #1d4ed8;
+    padding: 0.55rem 0.7rem;
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.transport-detour-button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+}
+
+.transport-detour-link {
+    justify-self: start;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: #1d4ed8;
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: underline;
+}
+
+.transport-detour-message,
+.transport-detour-warning {
+    border-radius: 0.35rem;
+    background: #fff7ed;
+    padding: 0.55rem 0.65rem;
+    color: #9a3412 !important;
+    font-size: 0.7rem !important;
+    line-height: 1.4;
+}
+
+.transport-detour-warning {
+    background: #fef9c3;
+    color: #854d0e !important;
+}
+
+.transport-detour-cost,
+.transport-detour-note {
+    margin: 0 !important;
+    font-size: 0.65rem !important;
+    line-height: 1.4;
+}
+
+@media (max-width: 1023px) {
     .transportation-page {
         grid-template-columns: 1fr;
         height: auto;
         overflow: visible;
-        padding: 0.75rem;
+        padding: 0.5rem;
     }
-    .transport-map-wrap,
-    .transport-map {
-        height: 45dvh;
-        min-height: 45dvh;
+    .transport-map-wrap {
+        height: 58dvh;
+        min-height: 16rem;
     }
     .transport-routes-panel {
         height: auto;

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, SendHorizontal, MoveRight, Paperclip, UserRound, X } from "lucide-react";
+import { CircleAlert, SendHorizontal, MoveRight, Mic, MicOff, Paperclip, UserRound, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import chatbotIcon from "../assets/chatbot-icon.png";
 import ChatMarkdown from "../components/ChatMarkdown";
+import useSpeechRecognition from "../hooks/useSpeechRecognition";
 import { askChat } from "../services/chat";
 import "../chatbot.css";
 
@@ -37,6 +38,29 @@ function ChatbotWindow({ isOpen, onClose }) {
     const [input, setInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState("");
+    const {
+        isSupported: isSpeechRecognitionSupported,
+        isListening,
+        transcript,
+        error: speechError,
+        start: startListening,
+        stop: stopListening,
+    } = useSpeechRecognition((spokenText) => handleSubmit(undefined, spokenText));
+
+    useEffect(() => {
+        if (isListening && transcript) setInput(transcript);
+    }, [isListening, transcript]);
+
+    useEffect(() => {
+        if (!speechError) return;
+
+        const friendlyErrors = {
+            "not-allowed": "Microphone access was denied. Allow microphone access in your browser settings and try again.",
+            "no-speech": "I didn't hear anything. Please try speaking again.",
+            network: "Voice recognition couldn't connect. Check your internet connection and try again.",
+        };
+        setError(friendlyErrors[speechError] || "Voice input couldn't start. Please try again.");
+    }, [speechError]);
 
     function scrollMessagesToBottom(behavior = "smooth") {
         const container = messagesRef.current;
@@ -167,7 +191,7 @@ function ChatbotWindow({ isOpen, onClose }) {
                             </div>
                             <span className="chatbot-timestamp">{formatTime(message.timestamp)}</span>
                         </div>
-                        {message.role === "user" && <span className="chatbot-user-avatar"><UserRound size={20} /></span>}
+                        {message.role === "user" && <span className="chatbot-user-avatar"><UserRound size={14} /></span>}
                     </div>
                 ))}
 
@@ -212,9 +236,30 @@ function ChatbotWindow({ isOpen, onClose }) {
                     value={input}
                     onChange={(event) => setInput(event.target.value)}
                     disabled={isLoading}
-                    placeholder="Type a message..."
+                    placeholder={isListening ? "Listening..." : "Type a message..."}
                     className="chatbot-input"
                 />
+
+                {isSpeechRecognitionSupported && (
+                    <button
+                        type="button"
+                        aria-label={isListening ? "Stop voice input" : "Start voice input"}
+                        aria-pressed={isListening}
+                        title={isListening ? "Stop voice input" : "Start voice input"}
+                        disabled={isLoading}
+                        onClick={() => {
+                            if (isListening) {
+                                stopListening();
+                            } else {
+                                setError("");
+                                startListening();
+                            }
+                        }}
+                        className={`chatbot-mic${isListening ? " chatbot-mic-listening" : ""}`}
+                    >
+                        {isListening ? <MicOff size={18} /> : <Mic size={18} />}
+                    </button>
+                )}
 
                 <button
                     type="submit"

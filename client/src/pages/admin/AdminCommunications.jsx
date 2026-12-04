@@ -12,6 +12,8 @@ import {
     Send,
     XCircle,
 } from "lucide-react";
+import { recordAudit } from "../../services/admin/auditService";
+import { sendPushNotification } from "../../services/pushService";
 import {
     ALERT_SEVERITIES,
     ANNOUNCEMENT_CATEGORIES,
@@ -66,6 +68,8 @@ function AdminCommunications() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(!getCachedAlerts() && !getCachedAnnouncements());
     const [refreshing, setRefreshing] = useState(false);
+    const [statusConfirmation, setStatusConfirmation] = useState(null);
+    const [sendingTest, setSendingTest] = useState(false);
 
     const load = (isInitial = false) => {
         if (isInitial && !getCachedAlerts() && !getCachedAnnouncements()) {
@@ -111,6 +115,57 @@ function AdminCommunications() {
         [alerts],
     );
 
+    const sendCommunicationPush = async ({ itemType, title, message, severity, areas, entityId }) => {
+        const target = getPushTargets(areas, locations);
+        const result = await sendPushNotification({
+            title,
+            body: message,
+            url: "/announcements",
+            severity: severity || "info",
+            ...(target ? { target } : {}),
+        });
+        let auditWarning = "";
+        try {
+            await recordAudit("push_notification_send", "push_notification", entityId || itemType, {
+                itemType,
+                sent: result.sent,
+                failed: result.failed,
+                removed: result.removed,
+            });
+        } catch (auditError) {
+            auditWarning = ` Audit logging failed: ${auditError.message}`;
+        }
+        return { result, auditWarning };
+    };
+
+    const sendTestNotification = async () => {
+        setSendingTest(true);
+        try {
+            const result = await sendPushNotification({
+                title: "AGOS test notification",
+                body: "Push notifications are working on this device.",
+                url: "/announcements",
+                severity: "info",
+                testOnly: true,
+            });
+            let auditWarning = "";
+            try {
+                await recordAudit("push_notification_test", "push_notification", null, {
+                    sent: result.sent,
+                    failed: result.failed,
+                    removed: result.removed,
+                });
+            } catch (auditError) {
+                auditWarning = ` Audit logging failed: ${auditError.message}`;
+            }
+            setToast(`${formatPushResult(result)}${auditWarning}`);
+        } catch (pushError) {
+            setToast(`Test notification failed: ${pushError.message}`);
+        } finally {
+            setSendingTest(false);
+        }
+    };
+
     const save = async (event) => {
         event.preventDefault();
         const formData = new FormData(event.currentTarget);
@@ -141,6 +196,24 @@ function AdminCommunications() {
                     const exists = prev.some((item) => item.id === saved.id);
                     return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
                 });
+                setEditing(null);
+                load(false);
+                if (values.sendPush === "true" && values.status === "active") {
+                    try {
+                        const { result, auditWarning } = await sendCommunicationPush({
+                            itemType: "alert",
+                            title: saved.title,
+                            message: saved.description,
+                            severity: saved.severity,
+                            areas: formData.getAll("affectedBarangays"),
+                            entityId: saved.id,
+                        });
+                        setToast(`Communication saved. ${formatPushResult(result)}${auditWarning}`);
+                    } catch (pushError) {
+                        setToast(`Communication saved, but push failed: ${pushError.message}`);
+                    }
+                    return;
+                }
             } else {
                 const saved = await saveCommunicationAnnouncement({
                     ...values,
@@ -150,6 +223,24 @@ function AdminCommunications() {
                     const exists = prev.some((item) => item.id === saved.id);
                     return exists ? prev.map((item) => (item.id === saved.id ? saved : item)) : [saved, ...prev];
                 });
+                setEditing(null);
+                load(false);
+                if (values.sendPush === "true" && values.status === "published") {
+                    try {
+                        const { result, auditWarning } = await sendCommunicationPush({
+                            itemType: "announcement",
+                            title: saved.title,
+                            message: saved.content,
+                            severity: saved.severity,
+                            areas: formData.getAll("affectedAreas"),
+                            entityId: saved.id,
+                        });
+                        setToast(`Communication saved. ${formatPushResult(result)}${auditWarning}`);
+                    } catch (pushError) {
+                        setToast(`Communication saved, but push failed: ${pushError.message}`);
+                    }
+                    return;
+                }
             }
             setEditing(null);
             setToast("Communication saved.");
@@ -159,7 +250,7 @@ function AdminCommunications() {
         }
     };
 
-    const changeStatus = async (item, status) => {
+    const changeStatus = async (item, status, shouldSendPush = false) => {
         if (activeTab === "alerts") {
             setAlerts((prev) =>
                 prev.map((a) => (a.id === item.id ? { ...a, status } : a)),
@@ -176,12 +267,43 @@ function AdminCommunications() {
             } else {
                 await updateCommunicationAnnouncementStatus(item.id, status);
             }
-            setToast(`Item ${status}.`);
+            let pushResultMessage = "";
+            if (shouldSendPush) {
+                try {
+                    const isAlert = activeTab === "alerts";
+                    const { result, auditWarning } = await sendCommunicationPush({
+                        itemType: isAlert ? "alert" : "announcement",
+                        title: item.title,
+                        message: isAlert ? item.description : item.content,
+                        severity: item.severity,
+                        areas: isAlert ? item.affectedBarangays : item.affectedAreas,
+                        entityId: item.id,
+                    });
+                    pushResultMessage = ` ${formatPushResult(result)}${auditWarning}`;
+                } catch (pushError) {
+                    pushResultMessage = ` Push failed: ${pushError.message}`;
+                }
+            }
+            setToast(`Item ${status}.${pushResultMessage}`);
             load(false);
         } catch (statusError) {
             setToast(statusError.message);
             load(false);
         }
+    };
+
+    const requestStatusChange = (item, status) => {
+        if (status === "active" || status === "published") {
+            const isAlert = activeTab === "alerts";
+            setStatusConfirmation({
+                item,
+                status,
+                itemType: isAlert ? "alert" : "announcement",
+                defaultSendPush: isAlert && ["evacuate", "affected"].includes(item.severity),
+            });
+            return;
+        }
+        changeStatus(item, status);
     };
 
     if (loading) return <LoadingState message="Loading alerts and announcements..." />;
@@ -204,6 +326,14 @@ function AdminCommunications() {
                                 Refreshing...
                             </span>
                         )}
+                        <button
+                            type="button"
+                            onClick={sendTestNotification}
+                            disabled={sendingTest}
+                            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-primary px-3 text-xs font-bold text-primary hover:bg-primary/5 disabled:cursor-wait disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            <Send size={14} /> {sendingTest ? "Sending..." : "Send test notification"}
+                        </button>
                         <button type="button" onClick={() => setEditing({ type: activeTab === "alerts" ? "alert" : "announcement", item: null })} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                             <Plus size={16} /> Create {activeTab === "alerts" ? "alert" : "announcement"}
                         </button>
@@ -271,7 +401,7 @@ function AdminCommunications() {
                                 </div>
                                 <div className="flex flex-wrap gap-2">
                                     <button type="button" onClick={() => setEditing({ type: activeTab === "alerts" ? "alert" : "announcement", item })} className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-lg border border-primary px-3 text-xs font-bold text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Edit3 size={14} /> Edit</button>
-                                    {activeTab === "alerts" ? <><ActionButton icon={Check} label="Activate" onClick={() => changeStatus(item, "active")} hidden={item.status === "active"} /><ActionButton icon={XCircle} label="Expire" onClick={() => changeStatus(item, "expired")} hidden={item.status === "expired"} /><ActionButton icon={XCircle} label="Cancel" onClick={() => changeStatus(item, "cancelled")} hidden={item.status === "cancelled"} /></> : <><ActionButton icon={Send} label="Publish" onClick={() => changeStatus(item, "published")} hidden={item.status === "published"} /><ActionButton icon={Archive} label="Archive" onClick={() => changeStatus(item, "archived")} hidden={item.status === "archived"} /></>}
+                                    {activeTab === "alerts" ? <><ActionButton icon={Check} label="Activate" onClick={() => requestStatusChange(item, "active")} hidden={item.status === "active"} /><ActionButton icon={XCircle} label="Expire" onClick={() => requestStatusChange(item, "expired")} hidden={item.status === "expired"} /><ActionButton icon={XCircle} label="Cancel" onClick={() => requestStatusChange(item, "cancelled")} hidden={item.status === "cancelled"} /></> : <><ActionButton icon={Send} label="Publish" onClick={() => requestStatusChange(item, "published")} hidden={item.status === "published"} /><ActionButton icon={Archive} label="Archive" onClick={() => requestStatusChange(item, "archived")} hidden={item.status === "archived"} /></>}
                                 </div>
                             </div>
                         </article>
@@ -280,6 +410,21 @@ function AdminCommunications() {
             )}
 
             {editing && <CommunicationForm type={editing.type} item={editing.item} locations={locations} onSubmit={save} onCancel={() => setEditing(null)} />}
+            {statusConfirmation && (
+                <StatusChangeDialog
+                    key={`${statusConfirmation.item.id}-${statusConfirmation.status}`}
+                    item={statusConfirmation.item}
+                    status={statusConfirmation.status}
+                    itemType={statusConfirmation.itemType}
+                    defaultSendPush={statusConfirmation.defaultSendPush}
+                    onCancel={() => setStatusConfirmation(null)}
+                    onConfirm={(shouldSendPush) => {
+                        const { item, status } = statusConfirmation;
+                        setStatusConfirmation(null);
+                        changeStatus(item, status, shouldSendPush);
+                    }}
+                />
+            )}
             <Toast message={toast} onClose={() => setToast("")} />
         </section>
     );
@@ -287,6 +432,19 @@ function AdminCommunications() {
 
 function CommunicationForm({ type, item, locations, onSubmit, onCancel }) {
     const alert = type === "alert";
+    const initialSeverity = item?.severity || (alert ? "monitor" : "low");
+    const [severity, setSeverity] = useState(initialSeverity);
+    const [pushCheckboxTouched, setPushCheckboxTouched] = useState(false);
+    const [sendPush, setSendPush] = useState(alert && ["evacuate", "affected"].includes(initialSeverity));
+
+    const handleSeverityChange = (event) => {
+        const nextSeverity = event.target.value;
+        setSeverity(nextSeverity);
+        if (alert && !pushCheckboxTouched) {
+            setSendPush(["evacuate", "affected"].includes(nextSeverity));
+        }
+    };
+
     return (
         <div className="fixed inset-0 z-50 grid place-items-center bg-secondary/50 p-4">
             <form onSubmit={onSubmit} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-5 shadow-elevated md:p-7">
@@ -296,7 +454,7 @@ function CommunicationForm({ type, item, locations, onSubmit, onCancel }) {
                 </div>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
                     <Field label="Title" name="title" defaultValue={item?.title} required />
-                    {alert ? <Field label="Severity" name="severity" type="select" defaultValue={item?.severity || "monitor"} options={ALERT_SEVERITIES} required /> : <><Field label="Category" name="category" type="select" defaultValue={item?.category || ANNOUNCEMENT_CATEGORIES[3]} options={ANNOUNCEMENT_CATEGORIES} required /><Field label="Severity" name="severity" type="select" defaultValue={item?.severity || "low"} options={ANNOUNCEMENT_SEVERITIES} required /></>}
+                    {alert ? <Field label="Severity" name="severity" type="select" value={severity} onChange={handleSeverityChange} options={ALERT_SEVERITIES} required /> : <><Field label="Category" name="category" type="select" defaultValue={item?.category || ANNOUNCEMENT_CATEGORIES[3]} options={ANNOUNCEMENT_CATEGORIES} required /><Field label="Severity" name="severity" type="select" defaultValue={initialSeverity} options={ANNOUNCEMENT_SEVERITIES} required /></>}
                     <Field label={alert ? "Description" : "Content"} name={alert ? "description" : "content"} defaultValue={item?.[alert ? "description" : "content"]} type="textarea" required wide />
                     <LocationField
                         label={alert ? "Affected barangays" : "Affected areas"}
@@ -308,6 +466,21 @@ function CommunicationForm({ type, item, locations, onSubmit, onCancel }) {
                     {!alert && <Field label="Publication date" name="publishedAt" type="datetime-local" defaultValue={item?.publishedAt?.slice(0, 16)} />}
                     <Field label={alert ? "Source" : "Source / issuing agency"} name="source" defaultValue={item?.source} required />
                     {!alert && <Field label="Optional image or attachment URL" name="attachmentUrl" defaultValue={item?.attachmentUrl} wide />}
+                    <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-text sm:col-span-2">
+                        <input
+                            type="checkbox"
+                            name="sendPush"
+                            value="true"
+                            checked={sendPush}
+                            onChange={(event) => {
+                                setPushCheckboxTouched(true);
+                                setSendPush(event.target.checked);
+                            }}
+                            className="h-4 w-4 accent-secondary"
+                        />
+                        Also send as push notification
+                        <span className="text-xs font-normal text-text/60">when this {alert ? "alert is activated" : "announcement is published"}</span>
+                    </label>
                 </div>
                 <div className="mt-6 flex flex-wrap justify-end gap-2">
                     <button type="submit" name="status" value="draft" className="min-h-11 cursor-pointer rounded-lg border border-primary px-4 text-xs font-bold text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">Save draft</button>
@@ -337,9 +510,62 @@ function LocationField({ label, name, options, selected }) {
     );
 }
 
-function Field({ label, name, type = "text", defaultValue, options = [], required = false, wide = false }) {
+function Field({ label, name, type = "text", defaultValue, value, onChange, options = [], required = false, wide = false }) {
     const common = "mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-text focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary";
-    return <label className={`text-xs font-bold text-text/70 ${wide ? "sm:col-span-2" : ""}`}>{label}{type === "textarea" ? <textarea name={name} defaultValue={defaultValue} required={required} rows="4" className={`${common} resize-y py-3`} /> : type === "select" ? <select name={name} defaultValue={defaultValue} required={required} className={`${common} capitalize`}>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input name={name} type={type} defaultValue={defaultValue} required={required} className={common} />}</label>;
+    return <label className={`text-xs font-bold text-text/70 ${wide ? "sm:col-span-2" : ""}`}>{label}{type === "textarea" ? <textarea name={name} defaultValue={defaultValue} required={required} rows="4" className={`${common} resize-y py-3`} /> : type === "select" ? <select name={name} defaultValue={defaultValue} value={value} onChange={onChange} required={required} className={`${common} capitalize`}>{options.map((option) => <option key={option} value={option}>{option}</option>)}</select> : <input name={name} type={type} defaultValue={defaultValue} required={required} className={common} />}</label>;
+}
+
+function StatusChangeDialog({ item, status, itemType, defaultSendPush, onCancel, onConfirm }) {
+    const [sendPush, setSendPush] = useState(defaultSendPush);
+    const isAlert = itemType === "alert";
+    return (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-secondary/50 p-4">
+            <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-elevated">
+                <h2 className="text-lg font-extrabold text-secondary">{status === "active" ? "Activate alert" : "Publish announcement"}?</h2>
+                <p className="mt-2 text-sm text-text/70">{item.title}</p>
+                <label className="mt-5 flex min-h-11 items-center gap-2 text-sm font-semibold text-text">
+                    <input
+                        type="checkbox"
+                        checked={sendPush}
+                        onChange={(event) => setSendPush(event.target.checked)}
+                        className="h-4 w-4 accent-secondary"
+                    />
+                    Also send as push notification
+                </label>
+                <div className="mt-5 flex justify-end gap-2">
+                    <button type="button" onClick={onCancel} className="min-h-11 cursor-pointer rounded-lg border border-gray-300 px-4 text-sm font-bold text-text/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">Cancel</button>
+                    <button type="button" onClick={() => onConfirm(sendPush)} className="min-h-11 cursor-pointer rounded-lg bg-primary px-4 text-sm font-bold text-white hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">{isAlert ? "Activate" : "Publish"}</button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function getPushTargets(areas = [], locations = []) {
+    const selected = [...new Set(areas.map((area) => String(area).trim()).filter(Boolean))];
+    if (!selected.length) return undefined;
+    const selectedSet = new Set(selected);
+    const matches = locations.filter((location) => selectedSet.has(location.value || location.name));
+    const matchedValues = new Set(matches.map((location) => location.value || location.name));
+    if (matchedValues.size !== selected.length) {
+        throw new Error("Unable to match all selected target areas to location records.");
+    }
+
+    const target = {
+        cities: matches.filter((location) => location.value === undefined).map((location) => location.name),
+        barangays: matches.filter((location) => location.value !== undefined).map((location) => location.value),
+    };
+    if (!target.cities.length && !target.barangays.length) {
+        throw new Error("The selected target areas could not be resolved.");
+    }
+    return target;
+}
+
+function formatPushResult(result) {
+    const messages = [`Sent to ${result.sent} devices.`];
+    if (result.failed) messages.push(`${result.failed} failed.`);
+    if (result.removed) messages.push(`${result.removed} expired subscriptions removed.`);
+    return messages.join(" ");
 }
 
 function ActionButton({ icon: Icon, label, onClick, hidden }) {

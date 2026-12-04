@@ -11,6 +11,7 @@ import {
   AlertCircle,
   ShieldCheck,
 } from "lucide-react";
+import { useUserLocation } from "../contexts/LocationContext";
 import {
   listMyReports,
   submitReport,
@@ -25,6 +26,11 @@ import {
 
 function Report() {
   const { user, loading: authLoading } = useAuth();
+  const {
+    coords: userCoords,
+    status: userLocationStatus,
+    requestLocation,
+  } = useUserLocation();
   const [reportType, setReportType] = useState("Flooded road");
   const [location, setLocation] = useState("");
   const [coordinates, setCoordinates] = useState({
@@ -67,6 +73,26 @@ function Report() {
   useEffect(() => {
     loadMyReports();
   }, [user]);
+
+  useEffect(() => {
+    if (locationMode !== "current") return;
+
+    if (userCoords) {
+      setLocation("Current location");
+      setCoordinates({
+        latitude: userCoords.latitude,
+        longitude: userCoords.longitude,
+      });
+      setLocationError("");
+      setLoadingLocation(false);
+    } else if (userLocationStatus === "requesting") {
+      setLoadingLocation(true);
+    } else if (userLocationStatus === "denied" || userLocationStatus === "unavailable") {
+      setLocationMode("custom");
+      setLocationError("We couldn't access your location. Enter a barangay, street, or landmark instead.");
+      setLoadingLocation(false);
+    }
+  }, [locationMode, userCoords, userLocationStatus]);
 
   const handleWithdraw = async (id) => {
     setWithdrawingId(id);
@@ -133,37 +159,20 @@ function Report() {
 
   // Get user's current location
   const handleCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      setLocationError("Location access is not supported by this browser. You can enter a landmark instead.");
-      return;
-    }
-
     setLoadingLocation(true);
     setLocationError("");
     setLocationMode("current");
     setProvinceId("");
     setCityId("");
     setBarangayId("");
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const { latitude, longitude } = position.coords;
-        setLocation("Current location");
-        setCoordinates({ latitude, longitude });
-        setLoadingLocation(false);
-      },
-      () => {
-        setLocationMode("custom");
-        setLocationError("We couldn't access your location. Enter a barangay, street, or landmark instead.");
-        setLoadingLocation(false);
-      }
-    );
+    if (!userCoords && userLocationStatus !== "requesting") requestLocation();
   };
 
   const handleCustomLocation = (value) => {
     setLocationMode("custom");
     setLocation(value);
     setCoordinates({ latitude: null, longitude: null });
+    setLoadingLocation(false);
     setLocationError("");
   };
 

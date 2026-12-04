@@ -1,9 +1,12 @@
 import { createServer } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
+import * as webPush from "web-push";
 import { loadConfig } from "./config.js";
 import { getChatReply } from "./chat.js";
 import { listActiveFloodReports, readFloodReports, writeFloodReports } from "./floodReportsStore.js";
 import { createCache } from "./cache.js";
+import { createPushRateLimiter, createPushSendHandler, createPushSender } from "./push.js";
+import { createSupabaseHeaders } from "./supabaseHeaders.js";
 import { startFloodRasterScheduler } from "./floodRaster/scheduler.js";
 
 const config = loadConfig();
@@ -87,7 +90,7 @@ async function serveFloodRaster(response, filename, contentType) {
         });
         response.end(contents);
     } catch (error) {
-        if (error.code !== "ENOENT") console.error([0m);
+        if (error.code !== "ENOENT") console.error(`Unable to read flood raster ${filename}.`, error);
         response.writeHead(503, {
             "Content-Type": "application/json; charset=utf-8",
             "Access-Control-Allow-Origin": config.corsOrigin,
@@ -172,10 +175,11 @@ async function requireAdmin(request) {
     const profileResponse = await fetch(
         `${config.supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(user.id)}&select=role&limit=1`,
         {
-            headers: {
-                apikey: config.supabaseKey,
-                Authorization: `Bearer ${config.supabaseServiceRoleKey || token}`,
-            },
+            headers: createSupabaseHeaders({
+                serviceRoleKey: config.supabaseServiceRoleKey,
+                apiKey: config.supabaseKey,
+                userToken: token,
+            }),
         },
     );
     if (!profileResponse.ok) {
@@ -329,7 +333,33 @@ async function handleFloodReportRequest(request, response, url) {
     return true;
 }
 
+const handlePushSend = createPushSendHandler({
+    requireAdmin,
+    readBody,
+    sendJson,
+    rateLimit: createPushRateLimiter(),
+    deliver: createPushSender({ config, webPush }),
+});
+
 const server = createServer(async (request, response) => {
+    const startedAt = Date.now();
+    let requestPath = "/";
+    try {
+        requestPath = new URL(request.url, `http://${request.headers.host || "localhost"}`).pathname;
+    } catch {
+        requestPath = String(request.url || "/").split("?", 1)[0];
+    }
+
+    response.on("finish", () => {
+        const time = new Date().toLocaleTimeString("en-US", {
+            hour: "numeric",
+            minute: "2-digit",
+            second: "2-digit",
+        });
+        const durationMs = Date.now() - startedAt;
+        console.log(`${time} ${request.method} ${requestPath} ${response.statusCode} ${durationMs}ms`);
+    });
+
     if (request.method === "OPTIONS") {
         sendJson(response, 204, {});
         return;
@@ -347,6 +377,10 @@ const server = createServer(async (request, response) => {
         }
         if (request.method === "GET" && url.pathname === "/api/flood-raster/latest.png") {
             await serveFloodRaster(response, "latest.png", "image/png");
+            return;
+        }
+        if (request.method === "POST" && url.pathname === "/api/push/send") {
+            await handlePushSend(request, response);
             return;
         }
         if (await handleFloodReportRequest(request, response, url)) return;

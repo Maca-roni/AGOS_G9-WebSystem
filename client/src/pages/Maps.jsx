@@ -54,13 +54,14 @@ function Maps() {
         tabRefs.current[next]?.focus();
     };
 
+    // The navbar also has a 1rem bottom margin, so reserve 6rem in total.
     return (
-        <div>
+        <div className="lg:flex lg:h-[calc(100dvh-6rem)] lg:min-h-0 lg:flex-col lg:overflow-hidden">
             {/* Page title for screen readers; the visible title is the active tab */}
             <h1 className="sr-only">Maps</h1>
 
             <div
-                className={`${containerClass} flex flex-col gap-2 py-3 md:flex-row md:items-center md:justify-between md:gap-6 md:py-5`}
+                className={`${containerClass} flex flex-col gap-2 py-3 md:flex-row md:items-center md:justify-between md:gap-6 md:py-3 lg:shrink-0 lg:gap-4 lg:py-1`}
             >
                 {/* Tabs */}
                 <div className="w-fit shrink-0 rounded-xl border border-gray-200 bg-white p-1 shadow-card">
@@ -102,7 +103,7 @@ function Maps() {
                 {/* Caption: one short line that changes with the selected tab */}
                 <p
                     id="maps-guide"
-                    className="min-w-0 text-sm text-text/70 md:text-base"
+                    className="min-w-0 text-sm text-text/70 md:text-base lg:whitespace-nowrap"
                 >
                     {activeCaption}
                 </p>
@@ -112,6 +113,7 @@ function Maps() {
                 role="tabpanel"
                 id={`panel-${activeTab}`}
                 aria-labelledby={`tab-${activeTab}`}
+                className="lg:flex-1 lg:min-h-0 lg:overflow-hidden"
             >
                 {activeTab === "flood" ? <FloodMap /> : <Transportation />}
             </div>

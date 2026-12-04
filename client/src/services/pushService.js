@@ -1,0 +1,23 @@
+import { API_URL } from "../config/api";
+import { supabase } from "../lib/supabaseClient";
+
+export async function sendPushNotification(payload) {
+    const {
+        data: { session },
+        error: sessionError,
+    } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    if (!session?.access_token) throw new Error("An authenticated administrator is required.");
+
+    const response = await fetch(`${API_URL}/api/push/send`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify(payload),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || "Unable to send the push notification.");
+    return result;
+}
