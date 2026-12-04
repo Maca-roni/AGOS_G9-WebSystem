@@ -38,7 +38,6 @@ function FloodMap() {
     useEffect(() => {
         let mounted = true;
         let refreshTimer;
-        let retryTimer;
 
         async function refreshWeather() {
             try {
@@ -46,15 +45,12 @@ function FloodMap() {
                 if (!mounted) return;
                 setWeather(nextWeather);
                 setWeatherError("");
-                window.clearTimeout(retryTimer);
                 window.clearInterval(refreshTimer);
                 refreshTimer = window.setInterval(refreshWeather, 10 * 60 * 1000);
             } catch (error) {
                 console.error("Unable to load live weather.", error);
                 if (mounted) {
-                    setWeatherError("Live weather is unavailable. Retrying in 60 seconds.");
-                    window.clearTimeout(retryTimer);
-                    retryTimer = window.setTimeout(refreshWeather, 60 * 1000);
+                    setWeatherError("Weather data temporarily unavailable.");
                 }
             } finally {
                 if (mounted) setWeatherLoading(false);
@@ -65,7 +61,6 @@ function FloodMap() {
         return () => {
             mounted = false;
             window.clearInterval(refreshTimer);
-            window.clearTimeout(retryTimer);
         };
     }, []);
 
@@ -201,10 +196,22 @@ function FloodMap() {
                         </div>
                         {weather && (
                             <div className="flood-weather-grid">
-                                <div><strong>{weather.peakRainfall.toFixed(1)} mm/hr</strong><span>Peak estimated rainfall</span></div>
+                                <div>
+                                    <strong>{weather.peakRainfall.toFixed(1)} mm/hr</strong>
+                                    <span>Peak estimated rainfall</span>
+                                </div>
+                                {Number.isFinite(weather.total24h) && (
+                                    <div>
+                                        <strong>{weather.total24h.toFixed(1)} mm</strong>
+                                        <span>{weather.partial ? "24h rainfall (partial)" : "24h rainfall"}</span>
+                                    </div>
+                                )}
                             </div>
                         )}
                         {weatherError && <p className="flood-weather-error text-xs">{weatherError}</p>}
+                        {!weatherLoading && !weather && !weatherError && (
+                            <p className="flood-weather-error text-xs">Weather data temporarily unavailable.</p>
+                        )}
                         {!weatherLoading && weather && <p className="flood-weather-updated text-[11px]">Last updated: {getTimePht(weather.lastUpdated)} PHT</p>}
                     </article>
                 </div>

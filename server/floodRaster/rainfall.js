@@ -6,9 +6,11 @@ function positiveNumber(value, fallback) {
     return Number.isFinite(number) && number > 0 ? number : fallback;
 }
 
-function parseUtcTime(value) {
+function parseTime(value, utcOffsetSeconds = 0) {
     if (typeof value !== "string") return NaN;
-    return Date.parse(/[zZ]|[+-]\d{2}:\d{2}$/.test(value) ? value : `${value}Z`);
+    if (/[zZ]|[+-]\d{2}:\d{2}$/.test(value)) return Date.parse(value);
+    const parsed = Date.parse(`${value}Z`);
+    return Number.isFinite(parsed) ? parsed - utcOffsetSeconds * 1000 : NaN;
 }
 
 function getRetryDelay(response, attempt) {
@@ -33,29 +35,40 @@ async function fetchBatch(url, fetchImpl, sleepImpl) {
     }
 }
 
-export function computeRainMetrics(hourly, now = Date.now()) {
+export function computeRainMetrics(hourly, now = Date.now(), { utcOffsetSeconds } = {}) {
     const times = hourly?.time;
     const precipitation = hourly?.precipitation;
     if (!Array.isArray(times) || !Array.isArray(precipitation) || times.length !== precipitation.length) {
         throw new Error("Open-Meteo returned invalid hourly precipitation data.");
     }
 
+    const offsetSeconds = Number.isFinite(utcOffsetSeconds)
+        ? utcOffsetSeconds
+        : Number.isFinite(hourly?.utc_offset_seconds)
+            ? hourly.utc_offset_seconds
+            : 0;
+
     const values = times.map((time, index) => ({
-        timestamp: parseUtcTime(time),
+        timestamp: parseTime(time, offsetSeconds),
         value: precipitation[index],
     })).filter((item) => item.value !== null
         && Number.isFinite(item.timestamp)
         && Number.isFinite(item.value));
-    const past24Hours = values.filter((item) => item.timestamp <= now).slice(-24);
-    if (past24Hours.length < 24) {
-        throw new Error("Open-Meteo returned fewer than 24 recent hourly precipitation values.");
+    if (values.length === 0) {
+        throw new Error("Weather provider returned no valid hourly precipitation values.");
     }
+
+    const past24Hours = values.filter((item) => item.timestamp <= now).slice(-24);
     const nextHour = values.filter((item) => item.timestamp > now && item.timestamp <= now + HOUR_MS * 1.5);
-    const peakRainfall = Math.max(...past24Hours.map((item) => item.value), ...nextHour.map((item) => item.value));
+    const peakCandidates = [...past24Hours, ...nextHour];
+    const peakSource = peakCandidates.length ? peakCandidates : values.slice(0, 1);
+    const peakRainfall = Math.max(...peakSource.map((item) => item.value));
+    const partial = past24Hours.length < 24 || Boolean(hourly?.partial);
 
     return {
         peakRainfall,
         total24h: past24Hours.reduce((sum, item) => sum + item.value, 0),
+        partial,
     };
 }
 
@@ -120,7 +133,8 @@ export async function fetchRainfall({
     batchSize = 200,
     fetchImpl = globalThis.fetch,
     sleepImpl = (delay) => new Promise((resolve) => setTimeout(resolve, delay)),
-    now = Date.now(),
+    now = Date.now,
+    weatherCache = null,
 } = {}) {
     if (typeof fetchImpl !== "function") throw new Error("Fetch is not available for Open-Meteo requests.");
     const sampleGrid = createSampleGrid(bbox, spacing);
@@ -136,9 +150,34 @@ export async function fetchRainfall({
         }
     }
 
+    const currentTime = typeof now === "function" ? now() : now;
     const peakSamples = new Float32Array(coordinates.length);
     const totalSamples = new Float32Array(coordinates.length);
     const safeBatchSize = Math.floor(positiveNumber(batchSize, 40));
+
+    async function fallbackFromWeatherCache() {
+        const fallback = await weatherCache.get("hourly");
+        const metrics = computeRainMetrics(fallback.data.hourly, currentTime, {
+            utcOffsetSeconds: fallback.data.utc_offset_seconds ?? 0,
+        });
+        peakSamples.fill(metrics.peakRainfall);
+        totalSamples.fill(metrics.total24h);
+        return {
+            sampleGrid,
+            peakSamples,
+            totalSamples,
+            partial: Boolean(metrics.partial || fallback.data.partial),
+            source: fallback.source,
+            stale: Boolean(fallback.stale),
+        };
+    }
+
+    if (weatherCache?.isOpenMeteoCoolingDown?.()) {
+        return fallbackFromWeatherCache();
+    }
+
+    let anyPartial = false;
+    let centerLocation = null;
 
     for (let offset = 0; offset < coordinates.length; offset += safeBatchSize) {
         const batch = coordinates.slice(offset, offset + safeBatchSize);
@@ -150,8 +189,26 @@ export async function fetchRainfall({
             forecast_hours: "1",
             timezone: "GMT",
         });
-        const response = await fetchBatch(`${OPEN_METEO_URL}?${params}`, fetchImpl, sleepImpl);
-        if (!response.ok) throw new Error(`Open-Meteo request failed with status ${response.status}.`);
+        const url = `${OPEN_METEO_URL}?${params}`;
+
+        let response;
+        if (weatherCache) {
+            try {
+                response = await fetchImpl(url, { signal: AbortSignal.timeout(20000) });
+                if (!response.ok) {
+                    await weatherCache.recordOpenMeteoFailure(response);
+                    await response.body?.cancel?.();
+                    return fallbackFromWeatherCache();
+                }
+            } catch {
+                await weatherCache.recordOpenMeteoFailure(null);
+                return fallbackFromWeatherCache();
+            }
+        } else {
+            response = await fetchBatch(url, fetchImpl, sleepImpl);
+            if (!response.ok) throw new Error(`Open-Meteo request failed with status ${response.status}.`);
+        }
+
         const payload = await response.json();
         const locations = Array.isArray(payload) ? payload : [payload];
         if (locations.length !== batch.length) {
@@ -159,11 +216,26 @@ export async function fetchRainfall({
         }
 
         locations.forEach((location, index) => {
-            const metrics = computeRainMetrics(location.hourly, now);
+            const metrics = computeRainMetrics(location.hourly, currentTime);
             peakSamples[offset + index] = metrics.peakRainfall;
             totalSamples[offset + index] = metrics.total24h;
+            if (metrics.partial) anyPartial = true;
+            if (offset + index === Math.floor(coordinates.length / 2)) {
+                centerLocation = location;
+            }
         });
     }
 
-    return { sampleGrid, peakSamples, totalSamples };
+    if (weatherCache?.recordHourlyHistory && centerLocation) {
+        await weatherCache.recordHourlyHistory(centerLocation, currentTime);
+    }
+
+    return {
+        sampleGrid,
+        peakSamples,
+        totalSamples,
+        partial: anyPartial,
+        source: "open-meteo",
+        stale: false,
+    };
 }

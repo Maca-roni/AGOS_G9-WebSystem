@@ -23,7 +23,7 @@ const MARINE_ENDPOINT = `https://marine-api.open-meteo.com/v1/marine?latitude=${
 
 const SOURCE_RIVER = "Open-Meteo / GloFAS river discharge model";
 const SOURCE_COASTAL = "Open-Meteo marine model";
-const SOURCE_RAIN = "Open-Meteo rainfall data";
+const SOURCE_RAIN = "AGOS weather monitoring";
 
 const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 
@@ -136,8 +136,26 @@ const floodMessages = {
 };
 
 export async function getFloodConditions() {
-    const weather = await getWeather();
+    let weather;
+    try {
+        weather = await getWeather();
+    } catch {
+        return {
+            id: "flood-conditions",
+            type: "flood",
+            severity: "unavailable",
+            title: "Flood conditions",
+            text: "Weather data temporarily unavailable.",
+            details: "Rainfall estimates will update when weather data is available.",
+            source: SOURCE_RAIN,
+            updatedAt: new Date().toISOString(),
+        };
+    }
+
     const severity = getFloodRiskLevel(weather);
+    const totalLabel = weather.partial
+        ? `${weather.total24h.toFixed(1)} mm (partial)`
+        : `${weather.total24h.toFixed(1)} mm in the last 24 hours`;
 
     return {
         id: "flood-conditions",
@@ -145,7 +163,7 @@ export async function getFloodConditions() {
         severity,
         title: "Flood conditions",
         text: floodMessages[severity],
-        details: `${weather.total24h.toFixed(1)} mm in the last 24 hours, peak ${weather.peakRainfall.toFixed(1)} mm/hr`,
+        details: `${totalLabel}, peak ${weather.peakRainfall.toFixed(1)} mm/hr`,
         source: SOURCE_RAIN,
         updatedAt: new Date().toISOString(),
     };

@@ -184,6 +184,7 @@ const severityLabels = {
     low: "Monitor",
     moderate: "Affected",
     high: "Danger",
+    unavailable: "Unavailable",
 };
 
 function AutomatedMonitoringCard({ reading }) {

@@ -36,13 +36,13 @@ export const getAlertIcon = (type, severity) => {
 export const defaultHomeData = {
     weather: {
         temperature: "—",
-        condition: "Weather information unavailable",
-        location: "Location unavailable",
+        condition: "Weather data temporarily unavailable",
+        location: "Batangas City",
         date: "—",
         time: "—",
     },
     floodStatus: {
-        location: "Flood information unavailable",
+        location: "Weather data temporarily unavailable",
         level: "No data",
         risk: "unknown",
     },

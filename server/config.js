@@ -69,5 +69,7 @@ export function loadConfig(env = process.env) {
         vapidSubject: env.VAPID_SUBJECT?.trim(),
         floodRasterIntervalMs: positiveNumber(env.FLOOD_RASTER_INTERVAL_MS, 60 * 60 * 1000),
         floodRasterCellSize: positiveNumber(env.FLOOD_RASTER_CELL_SIZE, 0.0005),
+        weatherContactEmail: env.WEATHER_CONTACT_EMAIL?.trim(),
+        weatherUserAgent: env.WEATHER_USER_AGENT?.trim(),
     };
 }

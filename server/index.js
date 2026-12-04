@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import * as webPush from "web-push";
 import { loadConfig } from "./config.js";
 import { getChatReply } from "./chat.js";
@@ -17,7 +18,18 @@ import { startFloodRasterScheduler } from "./floodRaster/scheduler.js";
 import { createCorsHeaders, createRateLimiter, getClientIp } from "./httpSecurity.js";
 
 const config = loadConfig();
-const floodRasterScheduler = startFloodRasterScheduler(config);
+const SERVER_VERSION = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version || "1.0.0";
+const HEALTH_INFO = {
+    status: "ok",
+    version: SERVER_VERSION,
+    commit: process.env.RENDER_GIT_COMMIT || null,
+    build: "weather-fallback-v1",
+};
+const weatherCache = createWeatherCache({
+    contactEmail: config.weatherContactEmail,
+    userAgent: config.weatherUserAgent,
+});
+const floodRasterScheduler = startFloodRasterScheduler(config, { weatherCache });
 const MAX_BODY_LENGTH = 100000;
 const MAX_CHAT_MESSAGE_LENGTH = 500;
 const MAX_HISTORY_MESSAGES = 8;
@@ -35,7 +47,6 @@ const chatDailyRateLimiter = createRateLimiter({
     windowMs: 24 * 60 * 60 * 1000,
 });
 const adminAuthCache = createCache({ ttlMs: 60 * 1000, maxEntries: 500 });
-const weatherCache = createWeatherCache();
 
 // Keeps the last few turns so Agos can answer follow-up questions.
 // History is untrusted client input: only user/assistant text is accepted,
@@ -68,18 +79,25 @@ function sanitizeHistory(history) {
     }, []);
 }
 
-function sendJson(response, status, body, cacheControl = "no-store") {
+function sendJson(response, status, body, cacheControl = "no-store", extraHeaders = {}) {
     response.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": cacheControl,
+        ...extraHeaders,
     });
     response.end(JSON.stringify(body));
 }
 
 async function serveWeather(response, kind, requestId) {
     try {
-        const { data } = await weatherCache.get(kind);
-        sendJson(response, 200, data, "public, max-age=300");
+        const { data, stale, source } = await weatherCache.get(kind);
+        sendJson(
+            response,
+            200,
+            { ...data, stale, source },
+            "public, max-age=300",
+            { "X-Weather-Source": source },
+        );
     } catch (error) {
         console.error(`Request ${requestId} could not load ${kind} weather.`, error);
         sendJson(response, 503, { error: "Weather data is temporarily unavailable." });
@@ -306,7 +324,7 @@ const server = createServer(async (request, response) => {
             requireJsonContentType(request);
         }
         if (request.method === "GET" && ["/health", "/healthz"].includes(url.pathname)) {
-            sendJson(response, 200, { status: "ok" });
+            sendJson(response, 200, HEALTH_INFO);
             return;
         }
         if (request.method === "GET" && url.pathname === "/api/flood-raster/latest.json") {

@@ -64,10 +64,19 @@ const getHomeDashboard = async () => {
         console.error("Unable to load public hotline directory.", hotlinesResult.reason);
     }
 
+    if (weatherResult.status === "rejected") {
+        console.error("Unable to load current weather.", weatherResult.reason);
+    }
+    if (floodWeatherResult.status === "rejected") {
+        console.error("Unable to load flood rainfall weather.", floodWeatherResult.reason);
+    }
+
     const floodRisk =
         floodWeatherResult.status === "fulfilled"
             ? getFloodRiskLevel(floodWeatherResult.value)
             : null;
+    const isPartialFloodWeather =
+        floodWeatherResult.status === "fulfilled" && Boolean(floodWeatherResult.value.partial);
 
     return {
         ...defaultHomeData,
@@ -90,7 +99,10 @@ const getHomeDashboard = async () => {
                       level: `${floodRisk.replace(/^./, (letter) => letter.toUpperCase())} Risk`,
                       location: "Batangas City",
                       updatedAt: floodWeatherResult.value.lastUpdated.toLocaleString(),
-                      source: "Open-Meteo rainfall estimate",
+                      partial: isPartialFloodWeather,
+                      source: isPartialFloodWeather
+                          ? "AGOS weather estimate (partial)"
+                          : "AGOS weather estimate",
                   }
                 : defaultHomeData.floodStatus,
         activeAlert: alert

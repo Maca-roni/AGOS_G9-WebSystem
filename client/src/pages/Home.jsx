@@ -306,6 +306,7 @@ function Home() {
                                     className={`h-2 w-2 rounded-full ${floodPill.dot}`}
                                 />
                                 {floodStatus.level ?? "No data"}
+                                {floodStatus.partial ? " (partial)" : ""}
                             </span>
 
                             <p className="mt-2 text-xs leading-relaxed text-text/60">

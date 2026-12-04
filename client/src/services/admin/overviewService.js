@@ -66,7 +66,7 @@ export async function getOverview() {
     const weatherHealthy = weatherResult.status === "fulfilled";
 
     if (!supabaseHealthy && !weatherHealthy) {
-        throw new Error("Supabase and Open-Meteo are unavailable.");
+        throw new Error("Supabase and weather data are unavailable.");
     }
 
     const pending = reportsResult.status === "fulfilled"
@@ -81,7 +81,7 @@ export async function getOverview() {
     const activity = auditResult.status === "fulfilled" ? auditResult.value.slice(0, 5) : [];
     const sourceFailures = [
         !supabaseHealthy && "Supabase",
-        !weatherHealthy && "Open-Meteo",
+        !weatherHealthy && "Weather",
     ].filter(Boolean);
 
     return {

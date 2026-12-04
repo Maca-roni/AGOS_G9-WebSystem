@@ -79,11 +79,12 @@ export async function generateLatestRaster({
     outputDir = FLOOD_RASTER_DIR,
     preparedRaster = null,
     fetchRainfallImpl = fetchRainfall,
+    weatherCache = null,
     now = () => new Date(),
 } = {}) {
     const prepared = preparedRaster || await readPreparedRaster(outputDir);
     const { metadata: grid, susceptibility } = prepared;
-    const rainfall = await fetchRainfallImpl({ bbox: grid.bbox });
+    const rainfall = await fetchRainfallImpl({ bbox: grid.bbox, weatherCache });
     const interpolated = interpolateToRaster(
         rainfall.sampleGrid,
         rainfall.peakSamples,
@@ -91,6 +92,11 @@ export async function generateLatestRaster({
         grid,
     );
     const classes = classifyRaster(susceptibility, interpolated.peakRainfall, interpolated.total24h);
+    const sourceLabel = rainfall.source === "met.no"
+        ? "MET Norway rainfall + Project NOAH susceptibility"
+        : rainfall.stale
+            ? "Cached rainfall + Project NOAH susceptibility"
+            : "Open-Meteo rainfall + Project NOAH susceptibility";
     const manifest = {
         generatedAt: now().toISOString(),
         bounds: [
@@ -99,8 +105,9 @@ export async function generateLatestRaster({
         ],
         width: grid.width,
         height: grid.height,
-        source: "Open-Meteo rainfall + Project NOAH susceptibility",
+        source: sourceLabel,
         type: "estimated",
+        ...(rainfall.partial ? { partial: true } : {}),
     };
 
     return { manifest, png: encodeRiskPng(classes, grid.width, grid.height) };
@@ -110,6 +117,7 @@ export function startFloodRasterScheduler(config, {
     outputDir = FLOOD_RASTER_DIR,
     sourcePath = FLOOD_RASTER_SOURCE,
     fetchRainfallImpl = fetchRainfall,
+    weatherCache = null,
     now = () => new Date(),
 } = {}) {
     let latestRaster = null;
@@ -154,6 +162,7 @@ export function startFloodRasterScheduler(config, {
                 const raster = await generateLatestRaster({
                     preparedRaster,
                     fetchRainfallImpl,
+                    weatherCache,
                     now,
                 });
                 await publishRaster(raster);

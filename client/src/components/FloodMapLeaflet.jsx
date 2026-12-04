@@ -168,8 +168,8 @@ function getEstimatedRiskLabel(pixels, width, column, row) {
 
 function formatWeatherPopup(weather) {
     const rainfall = Number.isFinite(weather.peakRainfall)
-        ? `${weather.peakRainfall.toFixed(1)} mm/hr peak estimated rainfall`
-        : "No rainfall data";
+        ? `${weather.peakRainfall.toFixed(1)} mm/hr peak estimated rainfall${weather.partial ? " (partial)" : ""}`
+        : "Weather data temporarily unavailable";
     return `<strong>Batangas City</strong><br>${rainfall}`;
 }
 
@@ -231,6 +231,7 @@ function FloodMapLeaflet({
     const [gfmStatus, setGfmStatus] = useState("loading");
     const [estimatedRasterUpdatedAt, setEstimatedRasterUpdatedAt] = useState(null);
     const [estimatedRasterStale, setEstimatedRasterStale] = useState(false);
+    const [estimatedRasterPartial, setEstimatedRasterPartial] = useState(false);
     const [estimatedRasterStatus, setEstimatedRasterStatus] = useState("loading");
     const [statusVisible, setStatusVisible] = useState(true);
     const [currentWeather, setCurrentWeather] = useState(weatherData[0] || null);
@@ -261,7 +262,7 @@ function FloodMapLeaflet({
                                 ? { text: "Loading estimated layer…", persistent: false }
                                 : estimatedRasterUpdatedAt
                                     ? {
-                                        text: `Today's estimated risk: ${riskLabel} · Updated ${formatPhtTimestamp(estimatedRasterUpdatedAt)}${estimatedRasterStale ? " · may be outdated" : ""}`,
+                                        text: `Today's estimated risk: ${riskLabel} · Updated ${formatPhtTimestamp(estimatedRasterUpdatedAt)}${estimatedRasterPartial ? " · partial rainfall data" : ""}${estimatedRasterStale ? " · may be outdated" : ""}`,
                                         persistent: false,
                                     }
                                     : null;
@@ -279,6 +280,7 @@ function FloodMapLeaflet({
         gfmStatus,
         gfmDate,
         estimatedRasterStatus,
+        estimatedRasterPartial,
         estimatedRasterStale,
         noahStatus,
     ]);
@@ -493,6 +495,7 @@ function FloodMapLeaflet({
 
                     setEstimatedRasterUpdatedAt(manifest.generatedAt);
                     setEstimatedRasterStale(Date.now() - Date.parse(manifest.generatedAt) > 2 * 60 * 60 * 1000);
+                    setEstimatedRasterPartial(Boolean(manifest.partial));
                     setEstimatedRasterStatus(manifest.status === "no-rain-data" ? "no-rain-data" : "loaded");
                     setMapError((currentError) => [
                         ESTIMATED_RASTER_ERROR,
@@ -809,6 +812,13 @@ function FloodMapLeaflet({
         if (visible) map.addLayer(layer);
         else map.removeLayer(layer);
     }
+
+    useEffect(() => {
+        if (hazardLayer.current) {
+            if (showHazard) hazardLayer.current.addTo(mapInstance.current);
+            else hazardLayer.current.remove();
+        }
+    }, [showHazard]);
 
     return (
         <div className={`relative h-full overflow-hidden bg-slate-200 ${preview ? "min-h-0 flood-map-preview" : "min-h-[24rem] flood-map-full"}`}>

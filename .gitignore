@@ -7,5 +7,7 @@
 /server/.env
 /server/.env.local
 server/data/flood-raster/
+server/data/weather-cache.json
+server/data/weather-history.json
 node_modules/
 dist/

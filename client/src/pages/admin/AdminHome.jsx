@@ -303,7 +303,7 @@ export default function AdminHome() {
             </SectionPanel>
 
             <div className="flex flex-wrap items-center gap-4 rounded-xl bg-primary/10 px-4 py-3 text-xs text-text/65">
-                <span className="inline-flex items-center gap-1.5 font-semibold"><CloudRain size={14} className="text-primary" /> Open-Meteo <b className={overview?.weather ? "text-safe" : "text-risk-high"}>{overview?.weather ? "Online" : "Unavailable"}</b></span>
+                <span className="inline-flex items-center gap-1.5 font-semibold"><CloudRain size={14} className="text-primary" /> Weather <b className={overview?.weather ? "text-safe" : "text-risk-high"}>{overview?.weather ? (overview.weather.partial ? "Online (partial)" : "Online") : "Temporarily unavailable"}</b></span>
                 <span className="inline-flex items-center gap-1.5 font-semibold"><Database size={14} className="text-primary" /> Supabase <b className={overview?.sourceFailures?.includes("Supabase") ? "text-risk-high" : "text-safe"}>{overview?.sourceFailures?.includes("Supabase") ? "Needs attention" : "Online"}</b></span>
             </div>
         </section>

@@ -1,0 +1,4 @@
+[
+  { "lat": 13.7565, "lng": 121.0583, "radiusMeters": 650, "level": "alert", "label": "Batangas City center" },
+  { "lat": 13.7724, "lng": 121.0647, "radiusMeters": 450, "level": "monitor", "label": "Grand Terminal area" }
+]

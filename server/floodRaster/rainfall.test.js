@@ -114,3 +114,14 @@ test("createSampleGrid defaults to 0.05 degree spacing", () => {
     assert.equal(grid.width, 5);
     assert.equal(grid.height, 5);
 });
+
+test("computeRainMetrics allows partial history without throwing", () => {
+    const now = Date.parse("2026-01-01T12:30:00Z");
+    const metrics = computeRainMetrics({
+        time: ["2026-01-01T12:00", "2026-01-01T13:00"],
+        precipitation: [2, 6],
+    }, now);
+    assert.equal(metrics.partial, true);
+    assert.equal(metrics.total24h, 2);
+    assert.equal(metrics.peakRainfall, 6);
+});
