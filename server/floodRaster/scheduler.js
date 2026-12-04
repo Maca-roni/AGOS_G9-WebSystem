@@ -117,7 +117,7 @@ export function startFloodRasterScheduler(config, {
     let running = false;
     let refreshPromise = null;
     let stopped = false;
-    const intervalMs = config.floodRasterIntervalMs || 30 * 60 * 1000;
+    const intervalMs = config.floodRasterIntervalMs || 60 * 60 * 1000;
 
     async function publishRaster(raster) {
         latestRaster = raster;

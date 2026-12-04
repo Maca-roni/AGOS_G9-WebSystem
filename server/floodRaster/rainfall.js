@@ -59,8 +59,8 @@ export function computeRainMetrics(hourly, now = Date.now()) {
     };
 }
 
-export function createSampleGrid(bbox, spacing = 0.02) {
-    const step = positiveNumber(spacing, 0.02);
+export function createSampleGrid(bbox, spacing = 0.05) {
+    const step = positiveNumber(spacing, 0.05);
     const width = Math.max(2, Math.ceil((bbox.east - bbox.west) / step) + 1);
     const height = Math.max(2, Math.ceil((bbox.north - bbox.south) / step) + 1);
 
@@ -116,7 +116,7 @@ export function interpolateToRaster(sampleGrid, peakSamples, totalSamples, raste
 
 export async function fetchRainfall({
     bbox,
-    spacing = 0.02,
+    spacing = 0.05,
     batchSize = 200,
     fetchImpl = globalThis.fetch,
     sleepImpl = (delay) => new Promise((resolve) => setTimeout(resolve, delay)),

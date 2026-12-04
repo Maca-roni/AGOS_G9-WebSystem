@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeRainMetrics, fetchRainfall, interpolateBilinear, interpolateToRaster } from "./rainfall.js";
+import { computeRainMetrics, createSampleGrid, fetchRainfall, interpolateBilinear, interpolateToRaster } from "./rainfall.js";
 
 test("bilinearly interpolates between four sample values", () => {
     assert.equal(interpolateBilinear([0, 10, 20, 30], 2, 2, 0.5, 0.5), 15);
@@ -49,7 +49,7 @@ test("requests hourly precipitation in batches and reads multi-location response
     let requestUrl;
     const result = await fetchRainfall({
         bbox: { west: 121, south: 13, east: 121.01, north: 13.01 },
-        spacing: 0.02,
+        spacing: 0.05,
         batchSize: 4,
         now,
         fetchImpl: async (url) => {
@@ -77,7 +77,7 @@ test("respects Open-Meteo Retry-After when a batch is rate limited", async () =>
     const delays = [];
     const result = await fetchRainfall({
         bbox: { west: 121, south: 13, east: 121.01, north: 13.01 },
-        spacing: 0.02,
+        spacing: 0.05,
         batchSize: 4,
         now: Date.parse("2026-01-01T12:30:00Z"),
         sleepImpl: async (delay) => delays.push(delay),
@@ -107,4 +107,10 @@ test("respects Open-Meteo Retry-After when a batch is rate limited", async () =>
     assert.equal(requests, 2);
     assert.deepEqual(delays, [1000]);
     assert.equal(result.peakSamples.length, 4);
+});
+
+test("createSampleGrid defaults to 0.05 degree spacing", () => {
+    const grid = createSampleGrid({ west: 0, south: 0, east: 0.2, north: 0.2 });
+    assert.equal(grid.width, 5);
+    assert.equal(grid.height, 5);
 });

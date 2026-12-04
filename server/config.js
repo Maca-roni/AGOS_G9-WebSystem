@@ -67,7 +67,7 @@ export function loadConfig(env = process.env) {
         vapidPublicKey: env.VAPID_PUBLIC_KEY?.trim(),
         vapidPrivateKey: env.VAPID_PRIVATE_KEY?.trim(),
         vapidSubject: env.VAPID_SUBJECT?.trim(),
-        floodRasterIntervalMs: positiveNumber(env.FLOOD_RASTER_INTERVAL_MS, 30 * 60 * 1000),
+        floodRasterIntervalMs: positiveNumber(env.FLOOD_RASTER_INTERVAL_MS, 60 * 60 * 1000),
         floodRasterCellSize: positiveNumber(env.FLOOD_RASTER_CELL_SIZE, 0.0005),
     };
 }

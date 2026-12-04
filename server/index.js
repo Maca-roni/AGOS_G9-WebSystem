@@ -12,6 +12,7 @@ import {
 import { createCache } from "./cache.js";
 import { createPushRateLimiter, createPushSendHandler, createPushSender } from "./push.js";
 import { createSupabaseHeaders } from "./supabaseHeaders.js";
+import { createWeatherCache } from "./weather.js";
 import { startFloodRasterScheduler } from "./floodRaster/scheduler.js";
 import { createCorsHeaders, createRateLimiter, getClientIp } from "./httpSecurity.js";
 
@@ -34,6 +35,7 @@ const chatDailyRateLimiter = createRateLimiter({
     windowMs: 24 * 60 * 60 * 1000,
 });
 const adminAuthCache = createCache({ ttlMs: 60 * 1000, maxEntries: 500 });
+const weatherCache = createWeatherCache();
 
 // Keeps the last few turns so Agos can answer follow-up questions.
 // History is untrusted client input: only user/assistant text is accepted,
@@ -66,12 +68,22 @@ function sanitizeHistory(history) {
     }, []);
 }
 
-function sendJson(response, status, body) {
+function sendJson(response, status, body, cacheControl = "no-store") {
     response.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
+        "Cache-Control": cacheControl,
     });
     response.end(JSON.stringify(body));
+}
+
+async function serveWeather(response, kind, requestId) {
+    try {
+        const { data } = await weatherCache.get(kind);
+        sendJson(response, 200, data, "public, max-age=300");
+    } catch (error) {
+        console.error(`Request ${requestId} could not load ${kind} weather.`, error);
+        sendJson(response, 503, { error: "Weather data is temporarily unavailable." });
+    }
 }
 
 async function serveFloodRaster(response, filename, contentType, requestId) {
@@ -303,6 +315,14 @@ const server = createServer(async (request, response) => {
         }
         if (request.method === "GET" && url.pathname === "/api/flood-raster/latest.png") {
             await serveFloodRaster(response, "latest.png", "image/png", requestId);
+            return;
+        }
+        if (request.method === "GET" && url.pathname === "/api/weather/current") {
+            await serveWeather(response, "current", requestId);
+            return;
+        }
+        if (request.method === "GET" && url.pathname === "/api/weather/hourly") {
+            await serveWeather(response, "hourly", requestId);
             return;
         }
         if (request.method === "POST" && url.pathname === "/api/push/send") {
