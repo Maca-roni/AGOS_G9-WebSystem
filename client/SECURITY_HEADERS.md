@@ -6,7 +6,8 @@ The Report-Only CSP in `vercel.json` is intentionally a monitoring policy, not a
 | --- | --- | --- |
 | `'self'` | all applicable directives | AGOS application assets, its API routes, and service worker. |
 | `https://agos-g9-websystem.onrender.com` | `img-src`, `connect-src` | Default `API_URL`: chat, health, and flood raster API. If `VITE_API_URL` changes, update this CSP origin too. |
-| `https://*.supabase.co` | `img-src`, `connect-src` | Configured Supabase project REST/auth/realtime APIs and signed report-photo URLs. Static Vercel headers cannot interpolate `VITE_SUPABASE_URL`; narrow this wildcard to the deployed project origin when known. |
+| `https://nkczvnxzzibfjxsgkqeh.supabase.co` | `img-src`, `connect-src` | Configured Supabase project REST/auth APIs and signed report-photo URLs. |
+| `wss://nkczvnxzzibfjxsgkqeh.supabase.co` | `connect-src` | Supabase Realtime websocket subscriptions used by client services. |
 | `https://tile.openstreetmap.org`, `https://*.tile.openstreetmap.org` | `img-src` | Base map tiles used by the flood and transportation maps. |
 | `https://api.rainviewer.com` | `connect-src` | RainViewer radar-frame metadata. |
 | `https://tilecache.rainviewer.com` | `img-src` | Radar image tiles referenced by RainViewer metadata. |
