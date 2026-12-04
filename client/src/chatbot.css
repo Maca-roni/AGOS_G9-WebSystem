@@ -81,6 +81,8 @@
 .chatbot-user-avatar { display:grid; width:1.65rem; height:1.65rem; flex-shrink:0; place-items:center; border-radius:999px; background:#c7d7df; color:#fff; }
 .chatbot-bubble { max-width:70%; border-radius:.8rem; background:#fff; padding:.65rem .8rem; color:#31565a; font-size:.78rem; line-height:1.4; box-shadow:0 2px 8px rgb(30 90 95 / 8%); white-space:pre-wrap; }
 .chatbot-message-user .chatbot-bubble { background:#75d2d7; color:#12585e; }
+.chatbot-message-user > div { width:fit-content; max-width:70%; }
+.chatbot-message-user .chatbot-bubble { max-width:100%; }
 .chatbot-bubble-rich { white-space:normal; line-height:1.5; }
 .chat-md > * + * { margin-top:.6rem; }
 .chat-md p { margin:0; }

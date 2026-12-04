@@ -183,7 +183,6 @@ function ChatbotWindow({ isOpen, onClose }) {
                         className={`chatbot-message-row ${message.role === "user" ? "chatbot-message-user" : "chatbot-message-bot"}`}
                     >
                         {message.role === "assistant" && <img src={chatbotIcon} alt="" className="chatbot-message-avatar" />}
-                        {message.role === "user" && <span className="chatbot-user-avatar"><UserRound size={14} /></span>}
                         <div>
                             <div className={`chatbot-bubble ${message.role === "assistant" ? "chatbot-bubble-rich" : ""}`}>
                                 {message.role === "assistant"
@@ -192,6 +191,7 @@ function ChatbotWindow({ isOpen, onClose }) {
                             </div>
                             <span className="chatbot-timestamp">{formatTime(message.timestamp)}</span>
                         </div>
+                        {message.role === "user" && <span className="chatbot-user-avatar"><UserRound size={14} /></span>}
                     </div>
                 ))}
 
