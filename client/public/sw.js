@@ -91,10 +91,11 @@ self.addEventListener("push", (event) => {
         ? payload.title.trim()
         : "AGOS";
     const body = typeof payload.body === "string" ? payload.body : "";
-    const url = typeof payload.url === "string"
-        && payload.url.startsWith("/")
-        && !payload.url.startsWith("//")
-        ? payload.url
+    const rawUrl = typeof payload.data?.url === "string" ? payload.data.url : payload.url;
+    const url = typeof rawUrl === "string"
+        && rawUrl.startsWith("/")
+        && !rawUrl.startsWith("//")
+        ? rawUrl
         : "/announcements";
 
     event.waitUntil(self.registration.showNotification(title, {

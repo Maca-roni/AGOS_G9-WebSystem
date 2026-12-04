@@ -69,7 +69,8 @@ function AdminCommunications() {
     const [loading, setLoading] = useState(!getCachedAlerts() && !getCachedAnnouncements());
     const [refreshing, setRefreshing] = useState(false);
     const [statusConfirmation, setStatusConfirmation] = useState(null);
-    const [sendingTest, setSendingTest] = useState(false);
+    const [composingPush, setComposingPush] = useState(false);
+    const [sendingPush, setSendingPush] = useState(false);
 
     const load = (isInitial = false) => {
         if (isInitial && !getCachedAlerts() && !getCachedAnnouncements()) {
@@ -138,31 +139,59 @@ function AdminCommunications() {
         return { result, auditWarning };
     };
 
-    const sendTestNotification = async () => {
-        setSendingTest(true);
+    const sendCustomPush = async (event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        const title = String(formData.get("title") || "").trim();
+        const message = String(formData.get("body") || "").trim();
+        const audience = formData.get("audience");
+        if (!title || !message) {
+            setToast("Please enter a title and a message.");
+            return;
+        }
+
+        let target;
+        try {
+            if (audience === "areas") {
+                const areas = [...formData.getAll("cities"), ...formData.getAll("barangays")];
+                if (!areas.length) {
+                    setToast("Select at least one area, or choose another audience.");
+                    return;
+                }
+                target = getPushTargets(areas, locations);
+            }
+        } catch (targetError) {
+            setToast(targetError.message);
+            return;
+        }
+
+        setSendingPush(true);
         try {
             const result = await sendPushNotification({
-                title: "AGOS test notification",
-                body: "Push notifications are working on this device.",
-                url: "/announcements",
-                severity: "info",
-                testOnly: true,
+                title,
+                body: message,
+                url: formData.get("url") || "/announcements",
+                severity: formData.get("severity") || "info",
+                ...(audience === "test" ? { testOnly: true } : {}),
+                ...(target ? { target } : {}),
             });
             let auditWarning = "";
             try {
-                await recordAudit("push_notification_test", "push_notification", null, {
-                    sent: result.sent,
-                    failed: result.failed,
-                    removed: result.removed,
-                });
+                await recordAudit(
+                    audience === "test" ? "push_notification_test" : "push_notification_send",
+                    "push_notification",
+                    "custom",
+                    { itemType: "custom", audience, title, sent: result.sent, failed: result.failed, removed: result.removed },
+                );
             } catch (auditError) {
                 auditWarning = ` Audit logging failed: ${auditError.message}`;
             }
+            setComposingPush(false);
             setToast(`${formatPushResult(result)}${auditWarning}`);
         } catch (pushError) {
-            setToast(`Test notification failed: ${pushError.message}`);
+            setToast(`Push notification failed: ${pushError.message}`);
         } finally {
-            setSendingTest(false);
+            setSendingPush(false);
         }
     };
 
@@ -328,11 +357,10 @@ function AdminCommunications() {
                         )}
                         <button
                             type="button"
-                            onClick={sendTestNotification}
-                            disabled={sendingTest}
-                            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-primary px-3 text-xs font-bold text-primary hover:bg-primary/5 disabled:cursor-wait disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            onClick={() => setComposingPush(true)}
+                            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-primary px-3 text-xs font-bold text-primary hover:bg-primary/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
-                            <Send size={14} /> {sendingTest ? "Sending..." : "Send test notification"}
+                            <Send size={14} /> Send push notification
                         </button>
                         <button type="button" onClick={() => setEditing({ type: activeTab === "alerts" ? "alert" : "announcement", item: null })} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                             <Plus size={16} /> Create {activeTab === "alerts" ? "alert" : "announcement"}
@@ -409,6 +437,7 @@ function AdminCommunications() {
                 </div>
             )}
 
+            {composingPush && <PushComposerForm locations={locations} sending={sendingPush} onSubmit={sendCustomPush} onCancel={() => setComposingPush(false)} />}
             {editing && <CommunicationForm type={editing.type} item={editing.item} locations={locations} onSubmit={save} onCancel={() => setEditing(null)} />}
             {statusConfirmation && (
                 <StatusChangeDialog
@@ -488,6 +517,107 @@ function CommunicationForm({ type, item, locations, onSubmit, onCancel }) {
                 </div>
             </form>
         </div>
+    );
+}
+
+const PUSH_SEVERITIES = ["info", ...ALERT_SEVERITIES, ...ANNOUNCEMENT_SEVERITIES];
+const PUSH_LINKS = [
+    { value: "/announcements", label: "Announcements" },
+    { value: "/flood-map", label: "Flood map" },
+    { value: "/emergency", label: "Emergency contacts" },
+    { value: "/transportation", label: "Transportation" },
+    { value: "/", label: "Home" },
+];
+
+function PushComposerForm({ locations, sending, onSubmit, onCancel }) {
+    const [audience, setAudience] = useState("all");
+    const [titleLength, setTitleLength] = useState(0);
+    const [bodyLength, setBodyLength] = useState(0);
+    const cities = locations.filter(({ value }) => value === undefined);
+    const barangays = locations.filter(({ value }) => value !== undefined);
+
+    return (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-secondary/50 p-4">
+            <form onSubmit={onSubmit} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-5 shadow-elevated md:p-7">
+                <div className="flex items-start justify-between gap-3">
+                    <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-primary">Push notification</p>
+                        <h2 className="mt-1 text-xl font-extrabold text-secondary">Send a push notification</h2>
+                    </div>
+                    <button type="button" onClick={onCancel} aria-label="Close push notification form" className="cursor-pointer rounded-lg p-2 text-text/60 hover:bg-background focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"><XCircle size={20} /></button>
+                </div>
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                    <label className="text-xs font-bold text-text/70 sm:col-span-2">
+                        Title <span className="font-normal text-text/50">({titleLength}/120)</span>
+                        <input name="title" required maxLength={120} onChange={(e) => setTitleLength(e.target.value.length)} className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-text focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                    </label>
+                    <label className="text-xs font-bold text-text/70 sm:col-span-2">
+                        Message <span className="font-normal text-text/50">({bodyLength}/2000)</span>
+                        <textarea name="body" required rows="4" maxLength={2000} onChange={(e) => setBodyLength(e.target.value.length)} className="mt-1 w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-3 text-sm text-text focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary" />
+                    </label>
+                    <label className="text-xs font-bold text-text/70">
+                        Severity
+                        <select name="severity" defaultValue="info" className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm capitalize text-text focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                            {PUSH_SEVERITIES.map((option) => <option key={option} value={option}>{option}</option>)}
+                        </select>
+                    </label>
+                    <label className="text-xs font-bold text-text/70">
+                        Page to open when tapped
+                        <select name="url" defaultValue="/announcements" className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-text focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                            {PUSH_LINKS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                        </select>
+                    </label>
+                    <fieldset className="text-xs font-bold text-text/70 sm:col-span-2">
+                        <legend>Audience</legend>
+                        <div className="mt-1 grid gap-1">
+                            {[
+                                ["all", "Everyone subscribed to push notifications"],
+                                ["areas", "Only residents in selected areas"],
+                                ["test", "Only me (test)"],
+                            ].map(([value, label]) => (
+                                <label key={value} className="flex min-h-9 cursor-pointer items-center gap-2 font-normal text-text">
+                                    <input type="radio" name="audience" value={value} checked={audience === value} onChange={() => setAudience(value)} className="h-4 w-4 accent-secondary" />
+                                    {label}
+                                </label>
+                            ))}
+                        </div>
+                    </fieldset>
+                    {audience === "areas" && (
+                        <>
+                            <PushAreaPicker label="Cities / municipalities" name="cities" options={cities} />
+                            <PushAreaPicker label="Barangays" name="barangays" options={barangays} />
+                        </>
+                    )}
+                    {audience === "all" && (
+                        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 sm:col-span-2">
+                            This will be delivered to every subscribed device and cannot be recalled. Use &ldquo;Only me&rdquo; to preview first.
+                        </p>
+                    )}
+                </div>
+                <div className="mt-6 flex flex-wrap justify-end gap-2">
+                    <button type="button" onClick={onCancel} className="min-h-11 cursor-pointer rounded-lg border border-gray-300 px-4 text-xs font-bold text-text/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">Cancel</button>
+                    <button type="submit" disabled={sending} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-primary px-4 text-xs font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                        <Send size={14} /> {sending ? "Sending..." : "Send notification"}
+                    </button>
+                </div>
+            </form>
+        </div>
+    );
+}
+
+function PushAreaPicker({ label, name, options }) {
+    return (
+        <fieldset className="text-xs font-bold text-text/70 sm:col-span-1">
+            <legend>{label}</legend>
+            <div className="mt-1 grid max-h-40 gap-1 overflow-y-auto rounded-lg border border-gray-300 bg-white p-3">
+                {options.length ? options.map(({ id, name: locationName, value }) => (
+                    <label key={id} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 font-normal text-text hover:bg-background">
+                        <input type="checkbox" name={name} value={value || locationName} className="h-4 w-4 accent-secondary" />
+                        {locationName}
+                    </label>
+                )) : <p className="font-normal text-text/60">None available.</p>}
+            </div>
+        </fieldset>
     );
 }
 
