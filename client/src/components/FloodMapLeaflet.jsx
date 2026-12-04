@@ -10,6 +10,8 @@ import { floodMapConfig } from "../config/mapConfig";
 const NOAH_LABEL = "Flood-prone areas (NOAH)";
 const ESTIMATED_RASTER_LABEL = "Estimated flood risk (rainfall-based)";
 const ESTIMATED_RASTER_ERROR = "Estimated flood layer is unavailable.";
+const ESTIMATED_RASTER_WARMING = "Estimated layer is warming up; try again in a minute.";
+const FLOOD_RASTER_REFRESH_MS = 10 * 60 * 1000;
 const GFM_WMS_URL = "https://geoserver.gfm.eodc.eu/geoserver/gfm/wms";
 const GFM_CAPABILITIES_URL = `${GFM_WMS_URL}?service=WMS&request=GetCapabilities`;
 const hazardStyles = {
@@ -17,6 +19,23 @@ const hazardStyles = {
     medium: { color: "#ea580c", fillColor: "#f97316" },
     high: { color: "#991b1b", fillColor: "#991b1b" },
 };
+
+async function fetchFloodRaster(url, options) {
+    let response;
+    try {
+        response = await fetch(url, options);
+    } catch (error) {
+        console.error(`Flood raster request failed with a network error: ${url}`, error);
+        throw error;
+    }
+    if (!response.ok) {
+        const error = new Error(`Flood raster request failed with status ${response.status}: ${url}`);
+        error.status = response.status;
+        console.error(error.message);
+        throw error;
+    }
+    return response;
+}
 
 function getLayerText(layer, tagName) {
     return layer.getElementsByTagNameNS("*", tagName)[0]?.textContent?.trim() || "";
@@ -336,17 +355,33 @@ function FloodMapLeaflet({
         let cancelled = false;
         if (!preview) L.control.scale({ imperial: false }).addTo(map);
         let rasterRequestId = 0;
-        async function refreshEstimatedRaster() {
+        let rasterRetryTimer = null;
+        const rasterObjectUrls = new Set();
+        function scheduleRasterRefresh(delay, isWarmupRetry = false) {
+            window.clearTimeout(rasterRetryTimer);
+            rasterRetryTimer = window.setTimeout(
+                () => refreshEstimatedRaster(isWarmupRetry),
+                delay,
+            );
+        }
+        async function refreshEstimatedRaster(isWarmupRetry = false) {
             const requestId = ++rasterRequestId;
             try {
-                const response = await fetch(`${API_URL}/api/flood-raster/latest.json`, { cache: "no-store" });
-                if (!response.ok) throw new Error(`Flood raster manifest request failed with status ${response.status}.`);
+                const manifestUrl = `${API_URL}/api/flood-raster/latest.json`;
+                const response = await fetchFloodRaster(manifestUrl, { cache: "no-store" });
                 const manifest = await response.json();
                 if (!isValidRasterManifest(manifest)) throw new Error("Flood raster manifest is invalid.");
                 if (cancelled) return;
 
                 const imageUrl = `${API_URL}/api/flood-raster/latest.png?v=${encodeURIComponent(manifest.generatedAt)}`;
-                const candidate = L.imageOverlay(imageUrl, manifest.bounds, {
+                const imageResponse = await fetchFloodRaster(imageUrl, { cache: "no-store" });
+                const objectUrl = URL.createObjectURL(await imageResponse.blob());
+                rasterObjectUrls.add(objectUrl);
+                const revokeObjectUrl = () => {
+                    if (!rasterObjectUrls.delete(objectUrl)) return;
+                    URL.revokeObjectURL(objectUrl);
+                };
+                const candidate = L.imageOverlay(objectUrl, manifest.bounds, {
                     pane: "estimatedFloodRisk",
                     opacity: 0.55,
                     crossOrigin: true,
@@ -355,6 +390,7 @@ function FloodMapLeaflet({
                 candidate.on("load", () => {
                     if (cancelled || requestId !== rasterRequestId) {
                         candidate.remove();
+                        revokeObjectUrl();
                         return;
                     }
 
@@ -364,11 +400,14 @@ function FloodMapLeaflet({
                     } catch (error) {
                         console.error("Unable to read estimated flood raster pixels.", error);
                         candidate.remove();
+                        revokeObjectUrl();
                         setMapError(ESTIMATED_RASTER_ERROR);
                         if (!estimatedRasterLayerRef.current) setEstimatedRasterStatus("unavailable");
+                        scheduleRasterRefresh(FLOOD_RASTER_REFRESH_MS);
                         return;
                     }
 
+                    revokeObjectUrl();
                     const previousLayer = estimatedRasterLayerRef.current;
                     const wasVisible = previousLayer ? map.hasLayer(previousLayer) : true;
                     if (previousLayer) {
@@ -384,22 +423,35 @@ function FloodMapLeaflet({
 
                     setEstimatedRasterUpdatedAt(manifest.generatedAt);
                     setEstimatedRasterStale(Date.now() - Date.parse(manifest.generatedAt) > 2 * 60 * 60 * 1000);
-                    setEstimatedRasterStatus("loaded");
-                    setMapError((currentError) => currentError === ESTIMATED_RASTER_ERROR ? "" : currentError);
+                    setEstimatedRasterStatus(manifest.status === "no-rain-data" ? "no-rain-data" : "loaded");
+                    setMapError((currentError) => [
+                        ESTIMATED_RASTER_ERROR,
+                        ESTIMATED_RASTER_WARMING,
+                    ].includes(currentError) ? "" : currentError);
+                    scheduleRasterRefresh(FLOOD_RASTER_REFRESH_MS);
                 });
                 candidate.on("error", (error) => {
                     if (requestId !== rasterRequestId) return;
-                    console.error("Unable to load estimated flood raster image.", error);
+                    console.error(`Unable to load estimated flood raster image: ${imageUrl}`, error);
                     candidate.remove();
+                    revokeObjectUrl();
                     setMapError(ESTIMATED_RASTER_ERROR);
                     if (!estimatedRasterLayerRef.current) setEstimatedRasterStatus("unavailable");
+                    scheduleRasterRefresh(FLOOD_RASTER_REFRESH_MS);
                 });
                 candidate.addTo(map);
             } catch (error) {
                 if (cancelled) return;
                 console.error("Unable to load estimated flood raster.", error);
-                setMapError(ESTIMATED_RASTER_ERROR);
-                if (!estimatedRasterLayerRef.current) setEstimatedRasterStatus("unavailable");
+                const isWarming = error.status === 503 && !isWarmupRetry;
+                setMapError(isWarming ? ESTIMATED_RASTER_WARMING : ESTIMATED_RASTER_ERROR);
+                if (!estimatedRasterLayerRef.current) {
+                    setEstimatedRasterStatus(isWarming ? "warming" : "unavailable");
+                }
+                scheduleRasterRefresh(
+                    isWarming ? 15 * 1000 : FLOOD_RASTER_REFRESH_MS,
+                    isWarming,
+                );
             }
         }
 
@@ -549,7 +601,9 @@ function FloodMapLeaflet({
             map.off("overlayadd", handleNoahAdd);
             map.off("overlayremove", handleNoahRemove);
             map.off("click", handleEstimatedRasterClick);
-            if (estimatedRasterInterval) window.clearInterval(estimatedRasterInterval);
+            window.clearTimeout(rasterRetryTimer);
+            rasterObjectUrls.forEach((url) => URL.revokeObjectURL(url));
+            rasterObjectUrls.clear();
             if (radarInterval) window.clearInterval(radarInterval);
             radarLayer.current?.remove();
             radarLayer.current = null;

@@ -21,9 +21,8 @@ async function writeAtomically(destination, contents) {
     }
 }
 
-export async function prepareRaster({
+export async function buildPreparedRaster({
     sourcePath = DEFAULT_SOURCE,
-    outputDir = DEFAULT_OUTPUT,
     cellSize = config.floodRasterCellSize,
 } = {}) {
     const geoJson = JSON.parse(await readFile(sourcePath, "utf8"));
@@ -31,19 +30,37 @@ export async function prepareRaster({
     const bbox = getGeoJsonBounds(geoJson);
     const grid = createGrid(bbox, cellSize);
     const susceptibility = rasterizeSusceptibility(geoJson, grid, booleanPointInPolygon);
-    await mkdir(outputDir, { recursive: true });
-    await writeAtomically(path.join(outputDir, "susceptibility.bin"), susceptibility);
 
-    const metadata = {
-        bbox,
-        width: grid.width,
-        height: grid.height,
-        cellSize: grid.cellSize,
-        cellSizeLongitude: grid.cellSizeLongitude,
-        cellSizeLatitude: grid.cellSizeLatitude,
+    return {
+        metadata: {
+            bbox,
+            width: grid.width,
+            height: grid.height,
+            cellSize: grid.cellSize,
+            cellSizeLongitude: grid.cellSizeLongitude,
+            cellSizeLatitude: grid.cellSizeLatitude,
+        },
+        susceptibility: Buffer.from(susceptibility),
     };
-    await writeAtomically(path.join(outputDir, "grid-meta.json"), `${JSON.stringify(metadata, null, 2)}\n`);
-    return metadata;
+}
+
+export async function persistPreparedRaster(preparedRaster, outputDir = DEFAULT_OUTPUT) {
+    await mkdir(outputDir, { recursive: true });
+    await writeAtomically(path.join(outputDir, "susceptibility.bin"), preparedRaster.susceptibility);
+    await writeAtomically(
+        path.join(outputDir, "grid-meta.json"),
+        `${JSON.stringify(preparedRaster.metadata, null, 2)}\n`,
+    );
+}
+
+export async function prepareRaster({
+    sourcePath = DEFAULT_SOURCE,
+    outputDir = DEFAULT_OUTPUT,
+    cellSize = config.floodRasterCellSize,
+} = {}) {
+    const preparedRaster = await buildPreparedRaster({ sourcePath, cellSize });
+    await persistPreparedRaster(preparedRaster, outputDir);
+    return preparedRaster.metadata;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

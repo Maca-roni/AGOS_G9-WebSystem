@@ -4,13 +4,10 @@ import { loadConfig } from "./config.js";
 import { getChatReply } from "./chat.js";
 import { listActiveFloodReports, readFloodReports, writeFloodReports } from "./floodReportsStore.js";
 import { createCache } from "./cache.js";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { startFloodRasterScheduler } from "./floodRaster/scheduler.js";
 
 const config = loadConfig();
-const FLOOD_RASTER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "data/flood-raster");
+const floodRasterScheduler = startFloodRasterScheduler(config);
 const MAX_BODY_LENGTH = 100000;
 const MAX_CHAT_MESSAGE_LENGTH = 500;
 const MAX_HISTORY_MESSAGES = 8;
@@ -75,7 +72,12 @@ function sendJson(response, status, body) {
 
 async function serveFloodRaster(response, filename, contentType) {
     try {
-        const contents = await readFile(path.join(FLOOD_RASTER_DIR, filename));
+        await floodRasterScheduler.ready;
+        const raster = floodRasterScheduler.getLatestRaster();
+        if (!raster) throw new Error("Estimated flood raster is not ready.");
+        const contents = filename === "latest.json"
+            ? Buffer.from(JSON.stringify(raster.manifest))
+            : raster.png;
         response.writeHead(200, {
             "Content-Type": contentType,
             "Access-Control-Allow-Origin": config.corsOrigin,
@@ -375,8 +377,6 @@ const server = createServer(async (request, response) => {
         });
     }
 });
-
-startFloodRasterScheduler(config);
 
 server.listen(config.port, () => {
     console.log(`AGOS chat server listening on http://localhost:${config.port}`);
