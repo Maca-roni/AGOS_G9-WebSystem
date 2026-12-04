@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {Link} from "react-router-dom";
 import ServiceCard from "../components/ServiceCard";
 import FloodMapLeaflet from "../components/FloodMapLeaflet";
@@ -53,6 +53,56 @@ function Home() {
     const [isLoading, setIsLoading] = useState(!cachedHomeData);
     const [hasLoadError, setHasLoadError] = useState(false);
     const [floodReports, setFloodReports] = useState([]);
+    const [previewLocation, setPreviewLocation] = useState(null);
+    const [previewLocationStatus, setPreviewLocationStatus] = useState(() =>
+        typeof navigator === "undefined" || !navigator.geolocation
+            ? "unavailable"
+            : "idle",
+    );
+
+    const requestPreviewLocation = useCallback(() => {
+        if (typeof navigator === "undefined" || !navigator.geolocation) {
+            setPreviewLocationStatus("unavailable");
+            return;
+        }
+
+        setPreviewLocationStatus("loading");
+        navigator.geolocation.getCurrentPosition(
+            ({ coords }) => {
+                setPreviewLocation({
+                    latitude: coords.latitude,
+                    longitude: coords.longitude,
+                    accuracy: coords.accuracy,
+                });
+                setPreviewLocationStatus("granted");
+            },
+            (error) => {
+                console.warn("Unable to determine Home map preview location.", error);
+                setPreviewLocationStatus("unavailable");
+            },
+            { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 },
+        );
+    }, []);
+
+    useEffect(() => {
+        if (typeof navigator === "undefined" || !navigator.geolocation) return undefined;
+        if (!navigator.permissions?.query) return undefined;
+
+        let active = true;
+        navigator.permissions.query({ name: "geolocation" })
+            .then((permission) => {
+                if (!active) return;
+                if (permission.state === "granted") requestPreviewLocation();
+                else if (permission.state === "denied") setPreviewLocationStatus("unavailable");
+            })
+            .catch((error) => {
+                console.warn("Unable to check Home map location permission.", error);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [requestPreviewLocation]);
 
     useEffect(() => {
         let isMounted = true;
@@ -165,7 +215,27 @@ function Home() {
                         weatherData={noWeatherData}
                         facilityData={evacuationDestinations}
                         floodReports={floodReports}
+                        previewLocation={previewLocation}
                     />
+                    <div className="absolute left-3 top-3 z-[650] flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={requestPreviewLocation}
+                            disabled={previewLocationStatus === "loading"}
+                            className="min-h-9 rounded-lg bg-white/95 px-3 text-xs font-semibold text-text shadow-card hover:bg-white disabled:cursor-wait disabled:opacity-70"
+                        >
+                            {previewLocationStatus === "loading"
+                                ? "Locating..."
+                                : previewLocation
+                                    ? "Update my location"
+                                    : "Show my location"}
+                        </button>
+                        {previewLocationStatus === "unavailable" && (
+                            <span role="status" className="rounded-lg bg-white/95 px-2.5 py-2 text-xs text-text shadow-card">
+                                Location unavailable
+                            </span>
+                        )}
+                    </div>
                     <div className="pointer-events-none absolute right-3 top-3 z-[600] rounded-lg bg-white/95 px-3 py-2 text-xs shadow-card backdrop-blur">
                         <p className="font-bold text-secondary">Flood map preview</p>
                         <p className="mt-0.5 text-[0.65rem] text-text/60">
