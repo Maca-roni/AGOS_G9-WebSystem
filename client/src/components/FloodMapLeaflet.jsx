@@ -423,8 +423,11 @@ function FloodMapLeaflet({
             setNoahVisible(false);
             onNoahVisibilityChange?.(false);
         };
-        map.on("overlayadd", handleNoahAdd);
-        map.on("overlayremove", handleNoahRemove);
+        // "overlayadd"/"overlayremove" only fire from L.control.layers, which this
+        // map doesn't use (custom Layers panel). "layeradd"/"layerremove" fire on
+        // every map.addLayer()/removeLayer(), so the NOAH toggle actually works.
+        map.on("layeradd", handleNoahAdd);
+        map.on("layerremove", handleNoahRemove);
 
         let cancelled = false;
         if (!preview) L.control.scale({ imperial: false }).addTo(map);
@@ -641,8 +644,8 @@ function FloodMapLeaflet({
             if (resizeFrame !== null) window.cancelAnimationFrame(resizeFrame);
             tiles.off("tileerror", handleTileError);
             tiles.off("tileload", handleTileLoad);
-            map.off("overlayadd", handleNoahAdd);
-            map.off("overlayremove", handleNoahRemove);
+            map.off("layeradd", handleNoahAdd);
+            map.off("layerremove", handleNoahRemove);
             map.off("click", handleEstimatedRasterClick);
             window.clearTimeout(rasterRetryTimer);
             rasterObjectUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -658,6 +661,8 @@ function FloodMapLeaflet({
             gfmLayer.current = null;
             hazardLayerRef.current = null;
             hazardDataRef.current = null;
+            noahLoaded.current = false;
+            hazardLoading.current = false;
             facilityMarkers.current.forEach((marker) => marker.remove());
             facilityMarkers.current = [];
             userLocationLayers.current.marker?.remove();
