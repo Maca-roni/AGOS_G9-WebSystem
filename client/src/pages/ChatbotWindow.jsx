@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, SendHorizontal, MoveRight, Mic, MicOff, Paperclip, UserRound, X } from "lucide-react";
+import { CircleAlert, SendHorizontal, MoveRight, Mic, MicOff, UserRound, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import chatbotIcon from "../assets/chatbot-icon.png";
 import ChatMarkdown from "../components/ChatMarkdown";
@@ -227,9 +227,6 @@ function ChatbotWindow({ isOpen, onClose }) {
             </div>
 
             <form className="chatbot-input-row" onSubmit={handleSubmit}>
-                <button type="button" className="chatbot-attachment" aria-label="Attach a file">
-                    <Paperclip size={18} />
-                </button>
                 <input
                     type="text" id="chat-input"
                     ref={inputRef}

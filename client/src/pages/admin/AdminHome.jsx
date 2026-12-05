@@ -117,7 +117,7 @@ export default function AdminHome() {
     const conditions = overview?.conditions || [];
     const reports = overview?.reports?.items || [];
     const activities = overview?.activities || [];
-    const immediateActionCount = alerts.filter((alert) => alert.severity === "evacuate").length;
+    const immediateActionCount = overview?.immediateActionAlerts ?? alerts.filter((alert) => alert.severity === "evacuate").length;
     const sourceFailureCount = overview?.sourceFailures?.length || 0;
     const cards = [
         ["Active alerts", `${immediateActionCount} require immediate action`, overview?.activeAlerts || 0, Megaphone, "text-risk-high", "/admin/communications"],

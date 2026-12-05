@@ -113,7 +113,7 @@ ol.chat-md-list { list-style:decimal; }
 .chatbot-input-row { display:flex; align-items:center; gap:.3rem; flex-shrink:0; border-top:1px solid #b7d9da; background:#f8ffff; padding:.45rem .55rem; }
 .chatbot-input { min-width:0; flex:1; border:1px solid #c1d9db; border-radius:.35rem; background:#fff; padding:.55rem .65rem; color:#31565a; font-size:.875rem; outline:none; }
 .chatbot-input:focus { border-color:#2e9eac; box-shadow:0 0 0 2px rgb(46 158 172 / 15%); }
-.chatbot-attachment,.chatbot-mic,.chatbot-send { display:grid; width:2.2rem; height:2.2rem; flex-shrink:0; place-items:center; border:0; background:transparent; color:#2e9eac; }
+.chatbot-mic,.chatbot-send { display:grid; width:2.2rem; height:2.2rem; flex-shrink:0; place-items:center; border:0; background:transparent; color:#2e9eac; }
 .chatbot-send:disabled,.chatbot-mic:disabled { opacity:.4; }
 .chatbot-mic { border-radius:999px; cursor:pointer; }
 .chatbot-mic:hover:not(:disabled) { background:#e4f6f7; }

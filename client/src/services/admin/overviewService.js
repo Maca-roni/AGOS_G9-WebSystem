@@ -18,8 +18,7 @@ export function filterActiveAlerts(alerts) {
         .sort((first, second) => (
             new Date(second.createdAt || second.created_at || second.startsAt || second.starts_at).getTime()
             - new Date(first.createdAt || first.created_at || first.startsAt || first.starts_at).getTime()
-        ))
-        .slice(0, 3);
+        ));
 }
 
 export function mapFloodConditionReports(reports) {
@@ -39,6 +38,7 @@ function mapPendingReports(rows) {
     const summary = getReportMatchSummary(pendingReports);
     return {
         summary,
+        total: pendingReports.length,
         reports: pendingReports.slice(0, 3).map((report) => {
             const related = pendingReports.filter(
                 (item) => reportsMatch(report, item),
@@ -71,10 +71,11 @@ export async function getOverview() {
 
     const pending = reportsResult.status === "fulfilled"
         ? mapPendingReports(reportsResult.value)
-        : { reports: [], summary: { distinctReporters: 0, conflicts: 0 } };
-    const alerts = alertsResult.status === "fulfilled"
+        : { total: 0, reports: [], summary: { distinctReporters: 0, conflicts: 0 } };
+    const allActiveAlerts = alertsResult.status === "fulfilled"
         ? filterActiveAlerts(alertsResult.value)
         : [];
+    const alerts = allActiveAlerts.slice(0, 3);
     const conditions = conditionsResult.status === "fulfilled"
         ? mapFloodConditionReports(conditionsResult.value)
         : [];
@@ -86,11 +87,13 @@ export async function getOverview() {
 
     return {
         reports: {
-            pending: pending.reports.length,
+            pending: pending.total,
             items: pending.reports,
             matchSummary: pending.summary,
         },
-        activeAlerts: alerts.length,
+        // Counts use the full lists; only the preview lists are limited to 3 items.
+        activeAlerts: allActiveAlerts.length,
+        immediateActionAlerts: allActiveAlerts.filter((alert) => alert.severity === "evacuate").length,
         alerts,
         conditions,
         affectedLocations: new Set(conditions

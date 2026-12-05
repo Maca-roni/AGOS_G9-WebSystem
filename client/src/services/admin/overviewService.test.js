@@ -73,4 +73,31 @@ describe("admin dashboard overview data", () => {
         expect(overview.reports.pending).toBe(1);
         expect(overview.reports.items[0].id).toBe("expired-pending");
     });
+
+    it("counts every pending report and active alert, not just the 3 previewed", async () => {
+        const pending = Array.from({ length: 7 }, (_, index) => ({
+            id: `pending-${index}`,
+            status: "pending",
+            createdAt: "2026-12-04T10:00:00.000Z",
+        }));
+        const active = Array.from({ length: 5 }, (_, index) => ({
+            id: `alert-${index}`,
+            status: "active",
+            severity: index < 4 ? "evacuate" : "monitor",
+            createdAt: `2026-12-04T0${index}:00:00.000Z`,
+        }));
+        vi.mocked(listReports).mockResolvedValue(pending);
+        vi.mocked(listAlerts).mockResolvedValue(active);
+        vi.mocked(listFloodReports).mockResolvedValue([]);
+        vi.mocked(listAudit).mockResolvedValue([]);
+        vi.mocked(getWeather).mockResolvedValue(null);
+
+        const overview = await getOverview();
+
+        expect(overview.reports.pending).toBe(7);
+        expect(overview.reports.items).toHaveLength(3);
+        expect(overview.activeAlerts).toBe(5);
+        expect(overview.immediateActionAlerts).toBe(4);
+        expect(overview.alerts).toHaveLength(3);
+    });
 });
